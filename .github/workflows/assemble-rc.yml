@@ -17,6 +17,7 @@ permissions:
 concurrency:
   group: assemble-rc
   cancel-in-progress: false
+  queue: max
 
 jobs:
   assemble:

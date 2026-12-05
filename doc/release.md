@@ -49,7 +49,7 @@ The RC run of protocol publishes `tumpel-api` at the RC version to crates.io wit
 
 ## Assembling a release candidate
 
-`.github/workflows/assemble-rc.yml` runs `npm run release:rc`. It starts on the repository dispatch `component-released`, or by hand (Actions, assemble-rc, Run workflow). The control plane sends `component-released` when a component's `checks` or `release` run succeeds on `main`. Its payload names the repository and the commit, and assemble-rc reads neither, because every run moves every pin to its newest version. The input `dry-run` prints the pin diff and the tag and writes nothing. A dispatched run always writes. One run goes at a time.
+`.github/workflows/assemble-rc.yml` runs `npm run release:rc`. It starts on the repository dispatch `component-released`, or by hand (Actions, assemble-rc, Run workflow). The control plane sends `component-released` after a successful `checks` run on `main` of control-plane or infra, and after a successful `release` run of supervisor or cli. Its payload names the repository and the commit, and assemble-rc reads neither, because every run moves every pin to its newest version. The input `dry-run` prints the pin diff and the tag and writes nothing. One run goes at a time. Up to 100 more wait in order, so a manual run never replaces a waiting dispatch.
 
 The default path picks the newest version of every key in `release-pins.json`:
 
@@ -126,7 +126,7 @@ Each pin moves to newer versions only.
 
 ## Urgent fixes
 
-An urgent fix takes the same path as every change. Merge it in the component repository. Once its RC publishes or its checks pass, the control plane starts assemble-rc. A person can also start it by hand. Assemble-rc moves every pin to its newest version. It cannot move one component alone.
+An urgent fix takes the same path as every change. Merge it in the component repository, and assemble-rc starts as [Assembling a release candidate](#assembling-a-release-candidate) describes. Assemble-rc moves every pin to its newest version. It cannot move one component alone.
 
 To move one component, a pull request edits its pin in `release-pins.json`. A control-plane or infra pin deploys on merge. A supervisor or cli pin reaches hosts once a person pushes the next RC tag on the merged commit, which starts `release.yml`.
 
