@@ -53,6 +53,7 @@ const ENABLED = new Set(RELEASE_ARCHITECTURES.map((arch) => ARCHITECTURES[arch])
 const CURRENT = "current.json";
 const MONOREPO_LAST_RELEASE = "520a197fead3e84d534578cfcdb9c14c0f95a185";
 const IMAGE_RELEASE = "images.json";
+const ORPHAN_CLEANUP = "r2-orphan-cleanup.json";
 const IMAGE_RELEASE_TAG = /^images-v\d+\.\d+\.\d+$/;
 const REQUEST_SECONDS = 900;
 const SIGNED_SECONDS = 3600;
@@ -575,6 +576,20 @@ const publishRelease = async (layerFragmentDir) => {
   );
 };
 
+const reportCleanup = async () => {
+  const store = storage();
+  const record = await readJson(store, ORPHAN_CLEANUP);
+  if (record === undefined) console.log(`${bucket}/${ORPHAN_CLEANUP} does not exist: no cleanup pass has finished yet`);
+  else console.log(`${bucket}/${ORPHAN_CLEANUP}: ${JSON.stringify(record)}`);
+  const url = await presignUrl(store.credentials, "GET", store.origin, [bucket], SIGNED_SECONDS, new Date());
+  const { status, text } = await send(url, "GET", {});
+  if (status !== 200) die(`listing ${bucket} answered ${status}; check that the R2 token can list ${bucket}`);
+  if (text.includes("<IsTruncated>true</IsTruncated>"))
+    die(`${bucket} holds more than one listing page of objects; count them with a paginated listing`);
+  const sizes = [...text.matchAll(/<Size>(\d+)<\/Size>/g)].map((match) => Number(match[1]));
+  console.log(`${bucket}: ${sizes.length} objects, ${sizes.reduce((total, size) => total + size, 0)} bytes`);
+};
+
 const [command, ...args] = process.argv.slice(2);
 if (command === "images" && args.length === 3) await uploadImages(...args);
 else if (command === "base" && args.length === 3) await uploadBase(...args);
@@ -582,7 +597,8 @@ else if (command === "image-release" && args.length === 2) await publishImageRel
 else if (command === "layer-plan" && args.length === 2) await planLayers(...args);
 else if (command === "layers" && args.length === 4) await uploadLayers(...args);
 else if (command === "manifest" && args.length === 1) await publishRelease(...args);
+else if (command === "cleanup-report" && args.length === 0) await reportCleanup();
 else
   die(
-    `usage: ${basename(process.argv[1])} images <amd64|arm64> <image dir> <fragment.json> | base <amd64|arm64> <base dir> <fragment.json> | image-release <image fragment dir> <base fragment dir> | layer-plan <amd64|arm64> <plan.json> | layers <amd64|arm64> <plan.json> <layer dir> <fragment.json> | manifest <layer fragment dir>`,
+    `usage: ${basename(process.argv[1])} images <amd64|arm64> <image dir> <fragment.json> | base <amd64|arm64> <base dir> <fragment.json> | image-release <image fragment dir> <base fragment dir> | layer-plan <amd64|arm64> <plan.json> | layers <amd64|arm64> <plan.json> <layer dir> <fragment.json> | manifest <layer fragment dir> | cleanup-report`,
   );
