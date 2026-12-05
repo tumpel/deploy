@@ -49,7 +49,7 @@ The RC run of protocol publishes `tumpel-api` at the RC version to crates.io wit
 
 ## Assembling a release candidate
 
-`.github/workflows/assemble-rc.yml` runs `npm run release:rc`. It runs on a schedule every 15 minutes, at minutes 7, 22, 37 and 52. A person can also start it by hand (Actions, assemble-rc, Run workflow). The input `dry-run` prints the pin diff and the tag and writes nothing. One run goes at a time. GitHub ignores a cron change that `GITHUB_TOKEN` pushes to `main`. The auto-merge workflow merges with `GITHUB_TOKEN`, so a pull request that changes the cron expression carries the `do-not-merge` label and a person merges it.
+`.github/workflows/assemble-rc.yml` runs `npm run release:rc`. It starts on the repository dispatch `component-released`, or by hand (Actions, assemble-rc, Run workflow). The control plane sends `component-released` when a component's `checks` or `release` run succeeds on `main`. Its payload names the repository and the commit, and assemble-rc reads neither, because every run moves every pin to its newest version. The input `dry-run` prints the pin diff and the tag and writes nothing. A dispatched run always writes. One run goes at a time.
 
 The default path picks the newest version of every key in `release-pins.json`:
 
@@ -126,7 +126,7 @@ Each pin moves to newer versions only.
 
 ## Urgent fixes
 
-An urgent fix takes the same path as every change. Merge it in the component repository, wait for its RC or its green checks, then wait for the next scheduled assemble-rc run or start one by hand. Assemble-rc moves every pin to its newest version. It cannot move one component alone.
+An urgent fix takes the same path as every change. Merge it in the component repository. Once its RC publishes or its checks pass, the control plane starts assemble-rc. A person can also start it by hand. Assemble-rc moves every pin to its newest version. It cannot move one component alone.
 
 To move one component, a pull request edits its pin in `release-pins.json`. A control-plane or infra pin deploys on merge. A supervisor or cli pin reaches hosts once a person pushes the next RC tag on the merged commit, which starts `release.yml`.
 
@@ -136,8 +136,8 @@ To move one component, a pull request edits its pin in `release-pins.json`. A co
 
 ## Known gaps
 
-1. The dashboard sits outside `release-pins.json`.
-2. Protocol tarballs are pinned by hand. tumpel/deploy installs `@tumpel/schemas` and `@tumpel/openapi` at `1.0.0-rc.43`, as does tumpel/control-plane.
+1. The dashboard sits outside `release-pins.json`. A dashboard release sends no `component-released`, and it reaches dev only through a control-plane commit that moves its URL.
+2. Protocol tarballs are pinned by hand. A protocol push to `main` reaches dev only through a control-plane commit that moves those pins. tumpel/deploy installs `@tumpel/schemas` and `@tumpel/openapi` at `1.0.0-rc.43`, as does tumpel/control-plane.
 3. `dev` is the only stage.
 4. The default path writes `current.json` while Workers Builds deploys the Workers, in no fixed order. Strict ordering requires candidate client evidence and its trusted readiness producer.
 5. Workers Builds deploys every push to `main`. The branch `release` feeds nothing.
