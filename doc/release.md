@@ -49,7 +49,7 @@ The RC run of protocol publishes `tumpel-api` at the RC version to crates.io wit
 
 ## Assembling a release candidate
 
-GitHub Actions starts `assemble-rc` on a `component-released` repository dispatch. The workflow runs `npm run release:rc`. To start assembly manually, open Actions, select assemble-rc and choose Run workflow. Automatic assembly requires the control plane to send `component-released`. The sender must handle successful `checks` runs for control-plane and infra pushes to `main`. It must handle successful `release` runs for supervisor and CLI pushes to `main`. With `dry-run`, the assembler prints the pin diff. It prints the next release tag or reports `no new RC`. It then exits before writing. GitHub Actions runs one assembly at a time. GitHub Actions queues up to 100 pending assembly runs. It cancels additional runs when the queue is full.
+GitHub Actions starts `assemble-rc` on a `component-released` repository dispatch. The workflow runs `npm run release:rc`. To start assembly manually, open Actions, select assemble-rc and choose Run workflow. The control plane sends `component-released` after a successful `checks` run on `main` of control-plane or infra, and after a successful `release` run on `main` of supervisor or CLI. With `dry-run`, the assembler prints the pin diff. It prints the next release tag or reports `no new RC`. It then exits before writing. GitHub Actions runs one assembly at a time. GitHub Actions queues up to 100 pending assembly runs. It cancels additional runs when the queue is full.
 
 The default path picks the newest version of every key in `release-pins.json`:
 
@@ -126,7 +126,7 @@ Each pin moves to newer versions only.
 
 ## Urgent fixes
 
-Merge the fix in the component repository. After its `checks` or `release` run succeeds on `main`, follow [Assembling a release candidate](#assembling-a-release-candidate) to start assembly manually.
+Merge the fix in the component repository. After its `checks` or `release` run succeeds on `main`, assembly starts as [Assembling a release candidate](#assembling-a-release-candidate) describes.
 
 To move one component, a pull request edits its pin in `release-pins.json`. A control-plane or infra pin deploys on merge. A supervisor or cli pin reaches hosts once a person pushes the next RC tag on the merged commit, which starts `release.yml`.
 
@@ -136,9 +136,10 @@ To move one component, a pull request edits its pin in `release-pins.json`. A co
 
 ## Known gaps
 
-1. To deploy a protocol update to `dev`, update the protocol tarball URLs in the control-plane repository and deploy that commit.
-2. `dev` is the only stage.
-3. The default path writes `current.json` while Workers Builds deploys the Workers, in no fixed order. Strict ordering requires candidate client evidence and its trusted readiness producer.
-4. Workers Builds deploys every push to `main`. The branch `release` feeds nothing.
-5. `release.yml` never writes `rollback: true`.
-6. The default code path checks only the D1 database id in `infra-outputs-<stage>.json`. The strict path also checks `infra_fingerprint` against the candidate.
+1. The dashboard sits outside `release-pins.json`. A dashboard release sends no `component-released`, and it reaches dev only through a control-plane commit that moves its URL.
+2. To deploy a protocol update to `dev`, update the protocol tarball URLs in the control-plane repository and deploy that commit.
+3. `dev` is the only stage.
+4. The default path writes `current.json` while Workers Builds deploys the Workers, in no fixed order. Strict ordering requires candidate client evidence and its trusted readiness producer.
+5. Workers Builds deploys every push to `main`. The branch `release` feeds nothing.
+6. `release.yml` never writes `rollback: true`.
+7. The default code path checks only the D1 database id in `infra-outputs-<stage>.json`. The strict path also checks `infra_fingerprint` against the candidate.
