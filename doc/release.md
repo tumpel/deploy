@@ -49,7 +49,7 @@ The RC run of protocol publishes `tumpel-api` at the RC version to crates.io wit
 
 ## Assembling a release candidate
 
-`.github/workflows/assemble-rc.yml` runs `npm run release:rc`. It runs on a schedule every 15 minutes, at minutes 4, 19, 34 and 49. A person can also start it by hand (Actions, assemble-rc, Run workflow). The input `dry-run` prints the pin diff and the tag and writes nothing. One run goes at a time. GitHub registers the assemble-rc schedule only from a commit that a person or an app pushes to `main`, so a pull request that changes the schedule carries the `do-not-merge` label and a person merges it.
+`.github/workflows/assemble-rc.yml` runs `npm run release:rc`. It runs on a schedule every 15 minutes, at minutes 7, 22, 37 and 52. A person can also start it by hand (Actions, assemble-rc, Run workflow). The input `dry-run` prints the pin diff and the tag and writes nothing. One run goes at a time. GitHub registers the assemble-rc schedule only when the commit that changes its cron expression reaches `main` from a person. The auto-merge workflow merges with the workflow token, so a pull request that changes the cron expression carries the `do-not-merge` label and a person merges it.
 
 The default path picks the newest version of every key in `release-pins.json`:
 
