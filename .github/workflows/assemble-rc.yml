@@ -1,8 +1,8 @@
 name: assemble-rc
 
 on:
-  repository_dispatch:
-    types: [component-released]
+  schedule:
+    - cron: "4,19,34,49 * * * *"
   workflow_dispatch:
     inputs:
       dry-run:
