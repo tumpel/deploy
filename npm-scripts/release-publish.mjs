@@ -579,7 +579,7 @@ const publishRelease = async (layerFragmentDir) => {
 const reportCleanup = async () => {
   const store = storage();
   const record = await readJson(store, ORPHAN_CLEANUP);
-  if (record === undefined) console.log(`${bucket}/${ORPHAN_CLEANUP} does not exist: no cleanup pass has finished yet`);
+  if (record === undefined) console.log(`No R2 cleanup record is available in ${bucket}.`);
   else console.log(`${bucket}/${ORPHAN_CLEANUP}: ${JSON.stringify(record)}`);
   const url = await presignUrl(store.credentials, "GET", store.origin, [bucket], SIGNED_SECONDS, new Date());
   const { status, text } = await send(url, "GET", {});
