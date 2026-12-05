@@ -146,7 +146,7 @@ jobs:
       AWS_ENDPOINT_URL: https://${{ secrets.CLOUDFLARE_ACCOUNT_ID }}.r2.cloudflarestorage.com
       BUCKET: tumpel-releases-dev
     steps:
-      - name: Print the R2 cleanup record and the release bucket totals
+      - name: Print the R2 cleanup record
         shell: bash
         run: |
           if aws s3 ls "s3://$BUCKET/r2-orphan-cleanup.json" > /dev/null; then
@@ -155,7 +155,6 @@ jobs:
           else
             echo "No R2 cleanup record is available in $BUCKET."
           fi
-          aws s3 ls "s3://$BUCKET" --recursive --summarize | tail -n 2
 
   promote:
     needs: publish

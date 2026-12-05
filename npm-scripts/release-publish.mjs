@@ -138,8 +138,7 @@ const readJson = async (store, key) => {
   const url = await presignUrl(store.credentials, "GET", store.origin, segmentsOf(key), SIGNED_SECONDS, new Date());
   const { status, text } = await send(url, "GET", {});
   if (status === 404) return undefined;
-  if (status !== 200)
-    die(`GET ${bucket}/${key} answered ${status}: ${text}; check that the R2 token can read ${bucket}`);
+  if (status !== 200) die(`GET ${bucket}/${key} answered ${status}; check that the R2 token can read ${bucket}`);
   try {
     return JSON.parse(text) ?? undefined;
   } catch (error) {
