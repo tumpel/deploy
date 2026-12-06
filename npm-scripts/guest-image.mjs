@@ -18,7 +18,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { BaseImageManifestSchema, BaseLayout, GuestHarnessSchema, GuestImageManifestSchema } from "@tumpel/schemas";
 import {
@@ -33,12 +33,13 @@ import {
   WORKING_DIRECTORY,
 } from "./guest-image-settings.mjs";
 import { UBUNTU_PACKAGES } from "./guest-packages.mjs";
+import { installNpmNative } from "./harness-layer.mjs";
 import { extractArchive, layerHarnesses, layerRecipe } from "./harness-recipes.mjs";
 import { bundlePrebuild } from "./prebuild-bundle.mjs";
 import { disabledReason, RELEASE_ARCHITECTURES } from "./release-architectures.mjs";
 
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
-const OUT = process.env.TUMPEL_IMAGE_DIR ?? join(homedir(), "development", ".tmp", "tumpel-images");
+const OUT = resolve(process.env.TUMPEL_IMAGE_DIR ?? join(homedir(), "development", ".tmp", "tumpel-images"));
 const FIRECRACKER_CI = "https://s3.amazonaws.com/spec.ccfc.min/firecracker-ci/20261111-778a26c0594c-0";
 const LAUNCHPAD = "https://launchpad.net/ubuntu/+archive/primary/+files";
 const UBUNTU_MIRRORS = {
@@ -544,36 +545,12 @@ const installRust = async (tree, pins, host, work) => {
   return [pins.rustup, pins.rust];
 };
 
-const installHostClaude = (work) => {
-  const npm = process.env.npm_execpath;
-  if (!npm) die("npm_execpath is not set; run this as npm run guest:image");
-  const { install } = layerRecipe("ClaudeCode", HOST_ARCH[process.arch]);
-  const prefix = join(work, "claude");
-  mkdirSync(prefix, { recursive: true });
-  run(process.execPath, [
-    npm,
-    "install",
-    "--prefix",
-    prefix,
-    "--omit=dev",
-    "--no-audit",
-    "--no-fund",
-    "--no-save",
-    "--ignore-scripts",
-    `${install.package}@${install.version}`,
-  ]);
-  const claude = join(prefix, "node_modules", install.package, install.binary);
-  if (!existsSync(claude))
-    die(`npm installed no ${claude}; check that ${install.package}@${install.version} is published`);
-  chmodSync(claude, 0o755);
-  return claude;
-};
-
 const installRecallPlugin = async (tree, pins, work) => {
   const marketplace = join(tree, RECALL_PLUGIN_DIR);
   mkdirSync(marketplace, { recursive: true });
   run("tar", ["-xzf", await download(pins.recallPlugin), "-C", marketplace, "--strip-components=1", "--no-same-owner"]);
-  const claude = installHostClaude(work);
+  const claude = installNpmNative(layerRecipe("ClaudeCode", HOST_ARCH[process.arch]).install, work);
+  chmodSync(claude, 0o755);
   const home = join(work, "claude-home");
   mkdirSync(home, { recursive: true });
   const env = { PATH: process.env.PATH, HOME: home, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1" };

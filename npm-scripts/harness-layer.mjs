@@ -13,6 +13,7 @@ import {
 } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { HarnessLayerManifestSchema } from "@tumpel/schemas";
 import { extractArchive, layerHarnesses, layerRecipe, MKSQUASHFS_FLAGS } from "./harness-recipes.mjs";
 import { disabledReason, RELEASE_ARCHITECTURES } from "./release-architectures.mjs";
@@ -48,9 +49,9 @@ const sha256 = (path) =>
       .on("error", reject);
   });
 
-const installNpmNative = (install, tree, work) => {
+export const installNpmNative = (install, work) => {
   const npm = process.env.npm_execpath;
-  if (!npm) die("npm_execpath is not set; run this as npm run harness:layer");
+  if (!npm) die("npm_execpath is not set; run this through npm run");
   const prefix = join(work, "npm");
   mkdirSync(prefix, { recursive: true });
   run(process.execPath, [
@@ -74,9 +75,7 @@ const installNpmNative = (install, tree, work) => {
   const installed = join(prefix, "node_modules", install.package, install.binary);
   if (!existsSync(installed))
     die(`npm installed no ${installed}; check that ${install.package}@${install.version} is published`);
-  const bin = join(tree, "bin", install.binary);
-  copyFileSync(installed, bin);
-  chmodSync(bin, 0o755);
+  return installed;
 };
 
 const installArchive = async (install, tree, work) => {
@@ -98,7 +97,11 @@ const buildLayer = async (name, arch) => {
   const tree = join(work, "tree");
   mkdirSync(join(tree, "bin"), { recursive: true });
   try {
-    if (recipe.install.kind === "NpmNative") installNpmNative(recipe.install, tree, work);
+    if (recipe.install.kind === "NpmNative") {
+      const bin = join(tree, "bin", recipe.install.binary);
+      copyFileSync(installNpmNative(recipe.install, work), bin);
+      chmodSync(bin, 0o755);
+    }
     if (recipe.install.kind === "Archive" || recipe.install.kind === "Zip")
       await installArchive(recipe.install, tree, work);
     writeFileSync(join(tree, "tumpel-harness.json"), `${JSON.stringify(recipe.harness, null, 2)}\n`);
@@ -129,4 +132,4 @@ const main = async () => {
   await buildLayer(name, arch);
 };
 
-await main();
+if (process.argv[1] === fileURLToPath(import.meta.url)) await main();
