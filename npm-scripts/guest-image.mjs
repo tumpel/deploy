@@ -369,26 +369,20 @@ const installGit = async (tree, pins) => {
   for (const deb of [pins.git, pins.libcurl]) run(dpkgDeb, ["-x", await download(deb), tree]);
   writeFileSync(join(tree, "etc/gitconfig"), GITCONFIG);
   const local = join(tree, "usr", "local");
-  run("tar", [
-    "-xzf",
-    await download(pins.gh),
-    "-C",
-    local,
-    "--strip-components=1",
-    "--no-same-owner",
-    "--wildcards",
-    "*/bin/gh",
-  ]);
-  run("tar", [
-    "-xJf",
-    await download(pins.recall),
-    "-C",
-    join(local, "bin"),
-    "--strip-components=1",
-    "--no-same-owner",
-    "--wildcards",
-    "*/recall",
-  ]);
+  for (const { pin, compression, destination, member } of [
+    { pin: pins.gh, compression: "-xzf", destination: local, member: "*/bin/gh" },
+    { pin: pins.recall, compression: "-xJf", destination: join(local, "bin"), member: "*/recall" },
+  ])
+    run("tar", [
+      compression,
+      await download(pin),
+      "-C",
+      destination,
+      "--strip-components=1",
+      "--no-same-owner",
+      "--wildcards",
+      member,
+    ]);
   return [pins.git, pins.libcurl, pins.gh, pins.recall];
 };
 
