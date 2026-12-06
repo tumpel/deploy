@@ -53,6 +53,7 @@ const UBUNTU_SNAPSHOT = "https://snapshot.ubuntu.com/ubuntu";
 const GIT_VERSION = "2.43.0-1ubuntu7.4";
 const LIBCURL_VERSION = "8.5.0-2ubuntu10.16";
 const GH_VERSION = "2.103.3";
+const RECALL_VERSION = "0.33.0";
 const FNM_VERSION = "1.39.0";
 const UV_VERSION = "0.13.8";
 const RUSTUP_VERSION = "1.29.3";
@@ -69,6 +70,7 @@ const PINS = {
     git: "c79b7948ef9860c97ec74293a90178676e63368a0711c95c28a55af4edf1adab",
     libcurl: "f3993897876cd03ea10941c9b364965ff95d0226459f31f6c5f5b93562c80798",
     gh: "4c806978ffce1cec70853302a56d70ac6da4f19bae7adca4e1a8ab00633dd91d",
+    recall: "5cc2389c274936de4186a042737fc0b54d22847501b2c4606e89c6bfdc100cf2",
     ltsNode: "5c063e46bab0fbc1c17cc445d7ff129cbdcd0471be6ed83b6ab864f8143bc864",
     fnm: "7807664f39d39fc518da1c35ba0181e4b3267603c4b1dedeb4b5fc6ae440a224",
     uv: "5acfd9177cfecf0bf87578f059728215ccc884388988f55f7a65041b57387d91",
@@ -82,6 +84,7 @@ const PINS = {
     git: "b46ef5ad7292f8ae69a7ec18c05e5b40f6c1fca837df2ce4b05b05bd46c9dc2b",
     libcurl: "057490ffc9901df7fe09913e381442fc7615bb972a1dc4198e38bcf840447e77",
     gh: "ee32df2323c8847f5fac6cb6b4b69ca75828e9329a8f22f677021f7b3306ce63",
+    recall: "43a93b07119b0ae79bf4f871797125719b87fba513551c7588b96da635c1d36e",
     ltsNode: "89e1853138db51e8b82d3e98ba9c0d3f2956a28e5e55ea1b7e12d25aae92d5dd",
     fnm: "4eaff58b2c5bf30d0934027572dd0b5bbb60d2a1af309230b53662d4b1d45599",
     uv: "74f2f5c6024d397481db228db8fc25eed420db192243f88438c118e7e013e585",
@@ -123,6 +126,12 @@ const pinsFor = (arch) => {
       version: GH_VERSION,
       url: `https://github.com/cli/cli/releases/download/v${GH_VERSION}/gh_${GH_VERSION}_linux_${arch}.tar.gz`,
       digest: pins.gh,
+    },
+    recall: {
+      name: "recall",
+      version: RECALL_VERSION,
+      url: `https://github.com/mvhenten/recall/releases/download/v${RECALL_VERSION}/recall-${FIRECRACKER_ARCH[arch]}-unknown-linux-musl.tar.xz`,
+      digest: pins.recall,
     },
     ltsNode: {
       name: "node",
@@ -370,7 +379,17 @@ const installGit = async (tree, pins) => {
     "--wildcards",
     "*/bin/gh",
   ]);
-  return [pins.git, pins.libcurl, pins.gh];
+  run("tar", [
+    "-xJf",
+    await download(pins.recall),
+    "-C",
+    join(local, "bin"),
+    "--strip-components=1",
+    "--no-same-owner",
+    "--wildcards",
+    "*/recall",
+  ]);
+  return [pins.git, pins.libcurl, pins.gh, pins.recall];
 };
 
 const ownByRoot = (tree, image) => {
