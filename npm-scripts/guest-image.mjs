@@ -18,7 +18,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { BaseImageManifestSchema, BaseLayout, GuestHarnessSchema, GuestImageManifestSchema } from "@tumpel/schemas";
 import {
@@ -33,12 +33,13 @@ import {
   WORKING_DIRECTORY,
 } from "./guest-image-settings.mjs";
 import { UBUNTU_PACKAGES } from "./guest-packages.mjs";
+import { installNpmNative } from "./harness-layer.mjs";
 import { extractArchive, layerHarnesses, layerRecipe } from "./harness-recipes.mjs";
 import { bundlePrebuild } from "./prebuild-bundle.mjs";
 import { disabledReason, RELEASE_ARCHITECTURES } from "./release-architectures.mjs";
 
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
-const OUT = process.env.TUMPEL_IMAGE_DIR ?? join(homedir(), "development", ".tmp", "tumpel-images");
+const OUT = resolve(process.env.TUMPEL_IMAGE_DIR ?? join(homedir(), "development", ".tmp", "tumpel-images"));
 const FIRECRACKER_CI = "https://s3.amazonaws.com/spec.ccfc.min/firecracker-ci/20261111-778a26c0594c-0";
 const LAUNCHPAD = "https://launchpad.net/ubuntu/+archive/primary/+files";
 const UBUNTU_MIRRORS = {
@@ -54,6 +55,8 @@ const GIT_VERSION = "2.43.0-1ubuntu7.4";
 const LIBCURL_VERSION = "8.5.0-2ubuntu10.16";
 const GH_VERSION = "2.103.3";
 const RECALL_VERSION = "0.33.0";
+const RECALL_SOURCE_DIGEST = "331efa8bca1b1a24edb8dab993bc67957c03a4e1b8518a1a06ab5aeba085ec1b";
+const RECALL_PLUGIN_DIR = "/opt/tumpel/recall-plugin";
 const FNM_VERSION = "1.39.0";
 const UV_VERSION = "0.13.8";
 const RUSTUP_VERSION = "1.29.3";
@@ -132,6 +135,12 @@ const pinsFor = (arch) => {
       version: RECALL_VERSION,
       url: `https://github.com/mvhenten/recall/releases/download/v${RECALL_VERSION}/recall-${FIRECRACKER_ARCH[arch]}-unknown-linux-musl.tar.xz`,
       digest: pins.recall,
+    },
+    recallPlugin: {
+      name: "recall-plugin",
+      version: RECALL_VERSION,
+      url: `https://github.com/mvhenten/recall/releases/download/v${RECALL_VERSION}/source.tar.gz`,
+      digest: RECALL_SOURCE_DIGEST,
     },
     ltsNode: {
       name: "node",
@@ -536,6 +545,27 @@ const installRust = async (tree, pins, host, work) => {
   return [pins.rustup, pins.rust];
 };
 
+const installRecallPlugin = async (tree, pins, work) => {
+  const marketplace = join(tree, RECALL_PLUGIN_DIR);
+  mkdirSync(marketplace, { recursive: true });
+  run("tar", ["-xzf", await download(pins.recallPlugin), "-C", marketplace, "--strip-components=1", "--no-same-owner"]);
+  const claude = installNpmNative(layerRecipe("ClaudeCode", HOST_ARCH[process.arch]).install, work);
+  chmodSync(claude, 0o755);
+  const home = join(work, "claude-home");
+  mkdirSync(home, { recursive: true });
+  const env = { PATH: process.env.PATH, HOME: home, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1" };
+  run(claude, ["plugin", "marketplace", "add", marketplace], { env });
+  run(claude, ["plugin", "install", "recall@recall"], { env });
+  const plugins = join(tree, "root/.claude/plugins");
+  mkdirSync(dirname(plugins), { recursive: true });
+  renameSync(join(home, ".claude/plugins"), plugins);
+  for (const name of ["known_marketplaces.json", "installed_plugins.json"]) {
+    const path = join(plugins, name);
+    writeFileSync(path, readFileSync(path, "utf8").replaceAll(home, "/root").replaceAll(tree, ""));
+  }
+  return [pins.recallPlugin];
+};
+
 const relinkIntoGuest = (tree, dir) => {
   const links = run("find", [join(tree, dir), "-type", "l", "-lname", `${tree}/*`], {
     stdio: ["ignore", "pipe", "inherit"],
@@ -560,6 +590,7 @@ const installDevTools = async (tree, pins, work) => {
     ...(await installNodeManager(tree, pins)),
     ...(await installPython(tree, pins, host, work)),
     ...(await installRust(tree, pins, host, work)),
+    ...(await installRecallPlugin(tree, pins, work)),
   ];
   relinkIntoGuest(tree, "root");
   return components;
