@@ -2,5 +2,5 @@
   "supervisor": "0.3.0-rc.81",
   "cli": "1.0.0-rc.36",
   "controlPlane": "c6d01df4204f5ad505e79f7b3c60eea85d67b10d",
-  "infra": "0cd2679ac6b0d2820845128cc269eb07801de0c7"
+  "infra": "2821b320e5f4b4362315deffd9346ea7b56b88e4"
 }
