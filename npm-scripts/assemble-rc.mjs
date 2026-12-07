@@ -51,7 +51,10 @@ const compareVersions = (a, b) => {
 };
 
 const latestRelease = (repository, pinned) => {
-  const versions = api(`repos/${repository}/releases?per_page=100`)
+  const releases = JSON.parse(
+    run("gh", ["api", `repos/${repository}/releases?per_page=100`, "--jq", "[.[] | {draft, tag_name}]"]),
+  );
+  const versions = releases
     .filter((release) => !release.draft)
     .map((release) => release.tag_name.replace(/^v/, ""))
     .filter((version) => RELEASE.test(version))
