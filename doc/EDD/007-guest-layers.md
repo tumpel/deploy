@@ -8,7 +8,7 @@ A box boots from four read-only parts. An image release tag builds the base imag
 
 ## Layer format
 
-Every harness layer and the guest drive are squashfs images compressed with zstd. The guest kernel the images pin, Firecracker CI `vmlinux-6.18.62`, builds squashfs in with zstd and leaves erofs out (appendix of kernel facts). The base image stays ext4.
+The base, each harness layer and the guest drive are SquashFS images compressed with zstd. The guest kernel the images pin, Firecracker CI `vmlinux-6.18.62`, builds squashfs in with zstd and leaves erofs out (appendix of kernel facts).
 
 A layer is named by the sha256 of its squashfs file. `npm run harness:layer -- <harness> <arch>` installs the catalog's `installRecipe` into a staging tree whose root becomes `/opt/harness/<harness>/<version>`, writes the harness's `GuestHarness` there as `tumpel-harness.json`, and packs it with `mksquashfs -comp zstd -all-root -all-time 0 -mkfs-time 0`. A recipe is an `InstallRecipe`: either `Npm` with a `package` and `packageVersion`, the single native npm package Claude Code ships as, or `Archive` with one `{architecture, url, sha256}` per architecture and the `stripComponents` tar applies, the pinned GitHub release tarball Pi and OpenCode ship as, or `Zip` with the same fields, the release zip Gemini CLI ships as, which `unzip` unpacks with `stripComponents` 0 and both architectures may name; the build refuses an archive whose sha256 differs. mksquashfs 4.6.1 builds reproducibly by default, so either recipe yields one digest. CI builds each recipe once, and hosts verify the digest the release names.
 
@@ -16,11 +16,11 @@ CI builds layers, because a host-built layer has no published digest to check. T
 
 ## Host cache
 
-| Part          | Path under `imageCacheDir`          | Kept                                                        |
-| ------------- | ----------------------------------- | ----------------------------------------------------------- |
-| Base image    | `<digest>.ext4`, `<digest>.json`    | Newest base per architecture, plus any a live box holds     |
-| Harness layer | `layers/<digest>.squashfs`, `.json` | Until evicted                                               |
-| Guest drive   | `guest/<digest>.squashfs`           | The running supervisor's own; others go at supervisor start |
+| Part          | Path under `imageCacheDir`                                   | Kept                                                        |
+| ------------- | ------------------------------------------------------------ | ----------------------------------------------------------- |
+| Base image    | `<digest>.squashfs` or `<digest>.ext4`, plus `<digest>.json` | Newest base per architecture, plus any a live box holds     |
+| Harness layer | `layers/<digest>.squashfs`, `.json`                          | Until evicted                                               |
+| Guest drive   | `guest/<digest>.squashfs`                                    | The running supervisor's own; others go at supervisor start |
 
 A layer download moves into place once its sha256 matches the release's digest. Only the supervisor writes the cache, so a placed file is trusted at attach. Each attach sets the layer's modification time. After a new layer lands, the supervisor deletes the least recently attached layers, never one a live box holds, until the layers fit `layerCacheMib` in `runtime.json`, 8,192 by default.
 
@@ -30,11 +30,11 @@ Every fetch takes the host's one fetch lock. A box that needs a layer another bo
 
 `current.json`, which `GET /v1/releases/current` serves, names:
 
-- `bases`: one `ReleaseBaseImage` per architecture, with `imageDigest`, `kernelDigest`, `manifestDigest`, `ociDigest` and `rootfsDigest`, copied from `images.json`.
+- `bases`: one `ReleaseBaseImage` per architecture, with `imageDigest`, `kernelDigest` and `manifestDigest`, copied from `images.json`.
 - `harnessLayers`: one `ReleaseHarnessLayer` per harness, version and architecture, with `layerDigest`, `manifestDigest` and `sizeBytes`. Shell joins as a layer for tests.
 - `supervisors`: each `ReleaseSupervisor` adds `guestDriveDigest`, the digest of the guest drive inside that binary.
 
-`ImageRelease` names `bases`, `baseLayoutVersion` and `guestProtocolVersion`. `rootfsDigest` is the diff_id of the base's root filesystem tar, with no harness and no guest agent. Prebuild jobs load that tar.
+`ImageRelease` names `bases`, `baseLayoutVersion` and `guestProtocolVersion`. New image releases set `images` to an empty list. Older releases can still name full harness images for rollback.
 
 The guest drive holds `tumpel-guest`, its systemd unit and `init`, the mount sequence below. The release job packs it, and the supervisor embeds it with `include_bytes!` and writes it to the cache at start. A supervisor that cannot write it exits `GuestDriveUnwritable`, code 8. `release-publish` refuses a release whose commit's `BaseLayout.Version` differs from `images.json`'s `baseLayoutVersion`, or whose `GuestProtocol.Oldest` to `GuestProtocol.Version` misses its `guestProtocolVersion`, and names the image release tag to push.
 
@@ -61,11 +61,11 @@ Every step runs within `bootSeconds`. A failed step prints `tumpel-init: <step> 
 
 ## Prebuilds, snapshots and the proof
 
-The harness and guest mounts sit outside the overlay, so a snapshot holds none of their files and does not depend on the harness digest. A prebuild runs no harness, and its key names the base's `imageDigest`, so one prebuild serves every harness. `prebuild.mjs` stays in the base, because CI prebuild jobs load only the base tar. The supervisor packs a fetched prebuild layer into a squashfs with the backhand crate and caches it by prebuild key.
+The harness and guest mounts sit outside the overlay, so a snapshot holds none of their files and does not depend on the harness digest. A prebuild runs no harness, and its key names the base's `imageDigest`, so one prebuild serves every harness. `prebuild.mjs` runs the prebuild setup inside the box. The supervisor packs a fetched prebuild layer into a squashfs with the backhand crate and caches it by prebuild key.
 
 In the proof, step 4's first turn fetches the base and the harness layer within the fetch budget, and step 2's published supervisor carries the guest drive.
 
-`images.yml` builds the base only, without the Rust toolchain or the guest. `release.yml` packs the guest drive, builds missing harness layers and publishes the crates on a `v*` tag (OR-5).
+`images.yml` publishes the base, its manifest and its kernel for each enabled architecture. `release.yml` packs the guest drive, builds missing harness layers and publishes the crates on a `v*` tag (OR-5).
 
 ## Does not fit
 
@@ -75,7 +75,6 @@ In the proof, step 4's first turn fetches the base and the harness layer within 
 - Hotplug: Firecracker attaches drives before boot, so a warm box keeps its harness layer.
 - Decompression: the kernel builds one squashfs decompressor per mount. If step 4's first line slows, `-noD -noF` stores data uncompressed at a larger download.
 - Boot cost: the extra drives and mounts are not measured.
-- Size: the Claude Code image uses 687 MB and the Shell image 373 MB on the build machine, and each harness image repeats the base. A compressed layer is not measured.
 - Skew: the stub init and the guest drive's init share a contract, which `release-publish` checks as `baseLayoutVersion`.
 - Prebuild script: a change to `prebuild.mjs` needs an image release. Moving it to the guest drive means a second URL for the orb.
 - crates.io: `tumpel-api` must publish before `tumpel`. Whether trusted publishing can create a first version is not checked. If not, a person publishes each crate once.

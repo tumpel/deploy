@@ -19,26 +19,22 @@ import {
 } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
-import { BaseImageManifestSchema, BaseLayout, GuestHarnessSchema, GuestImageManifestSchema } from "@tumpel/schemas";
+import { BaseImageManifestSchema, BaseLayout } from "@tumpel/schemas";
 import {
   CARGO_BUILD_CONFIG,
-  ENVIRONMENT,
   FNM_DIR,
   LTS_NODE_VERSION,
   NODE_ARCH,
   PYTHON_VERSION,
   RUST_VERSION,
   UV_PYTHON_DIR,
-  WORKING_DIRECTORY,
 } from "./guest-image-settings.mjs";
 import { UBUNTU_PACKAGES } from "./guest-packages.mjs";
 import { installNpmNative } from "./harness-layer.mjs";
-import { extractArchive, layerHarnesses, layerRecipe } from "./harness-recipes.mjs";
+import { layerRecipe } from "./harness-recipes.mjs";
 import { bundlePrebuild } from "./prebuild-bundle.mjs";
 import { disabledReason, RELEASE_ARCHITECTURES } from "./release-architectures.mjs";
 
-const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 const OUT = resolve(process.env.TUMPEL_IMAGE_DIR ?? join(homedir(), "development", ".tmp", "tumpel-images"));
 const FIRECRACKER_CI = "https://s3.amazonaws.com/spec.ccfc.min/firecracker-ci/20261111-778a26c0594c-0";
 const LAUNCHPAD = "https://launchpad.net/ubuntu/+archive/primary/+files";
@@ -119,7 +115,6 @@ const pinsFor = (arch) => {
   return {
     arch,
     target: pins.target,
-    guestBin: process.env.TUMPEL_GUEST_BIN ?? join(ROOT, ".tmp", "release-binaries", "tumpel-guest"),
     kernel: { url: `${ci}/vmlinux-6.18.62`, digest: pins.kernel },
     rootfs: { url: `${ci}/ubuntu-24.04.squashfs`, digest: pins.rootfs },
     git: ubuntuDeb(arch, `git_${GIT_VERSION}_${arch}.deb`, pins.git, "main", "git"),
@@ -181,31 +176,6 @@ const pinsFor = (arch) => {
     packages: UBUNTU_PACKAGES[arch].map((pin) => ubuntuDeb(arch, ...pin)),
   };
 };
-const OCI_TAG = "rootfs";
-
-const INIT = `#!/bin/sh
-set -eu
-PATH=/usr/sbin:/usr/bin:/sbin:/bin
-export PATH
-mount -t proc proc /proc
-mount -t devtmpfs devtmpfs /dev 2>/dev/null || true
-if ! mount -t ext4 -o noatime /dev/vdb /overlay 2>/dev/null; then
-  mkfs.ext4 -q -F -I 256 /dev/vdb
-  mount -t ext4 -o noatime /dev/vdb /overlay
-  mkdir -p /overlay/upper
-  if [ -b /dev/vdc ]; then
-    tar -x -p --numeric-owner --xattrs --xattrs-include='trusted.overlay.*' -f /dev/vdc -C /overlay/upper
-  fi
-fi
-mkdir -p /overlay/upper /overlay/work
-mount -t overlay overlay -o lowerdir=/,upperdir=/overlay/upper,workdir=/overlay/work /mnt
-mount -t devtmpfs devtmpfs /mnt/dev
-umount /proc
-cd /mnt
-pivot_root . rom
-exec chroot . /sbin/init
-`;
-
 const STUB_INIT = `#!/bin/sh
 set -eu
 PATH=/usr/sbin:/usr/bin:/sbin:/bin
@@ -234,24 +204,6 @@ const GITCONFIG = `[core]
 	auto = 0
 [maintenance]
 	auto = false
-`;
-
-const UNIT = `[Unit]
-Description=tumpel guest agent
-DefaultDependencies=no
-After=local-fs.target
-
-[Service]
-ExecStartPre=/usr/local/sbin/tumpel-cargo-build-config /root/.cargo/config.toml
-ExecStart=/usr/local/bin/tumpel-guest
-Restart=always
-RestartSec=1
-Delegate=yes
-StandardOutput=journal+console
-StandardError=journal+console
-
-[Install]
-WantedBy=multi-user.target
 `;
 
 const die = (message) => {
@@ -316,63 +268,6 @@ const download = async ({ url, digest, mirrors = [] }) => {
   return path;
 };
 
-const HARNESS_PREFIX = "/opt/tumpel/harness";
-
-const withBinary = (harness, binary) =>
-  GuestHarnessSchema.parse({ ...harness, command: [binary, ...harness.command.slice(1)] });
-
-const recipeFor = (name, pins) => {
-  const { harness, install } = layerRecipe(name, pins.arch);
-  if (install.kind === "None") return { harness, install: async () => [] };
-  if (install.kind === "Archive" || install.kind === "Zip") {
-    const component = { name: install.binary, version: install.version, url: install.url, digest: install.digest };
-    return {
-      harness: withBinary(harness, `${HARNESS_PREFIX}/bin/${install.binary}`),
-      install: async (tree) => {
-        const bin = join(tree, HARNESS_PREFIX, "bin");
-        mkdirSync(bin, { recursive: true });
-        extractArchive(await download(component), bin, install);
-        return [component];
-      },
-    };
-  }
-  const binary = `${HARNESS_PREFIX}/node_modules/${install.package}/${install.binary}`;
-  return {
-    harness: withBinary(harness, binary),
-    install: async (tree) => {
-      const prefix = join(tree, HARNESS_PREFIX);
-      mkdirSync(prefix, { recursive: true });
-      run(
-        process.execPath,
-        [
-          join(tree, NODE_HOME, "lib", "node_modules", "npm", "bin", "npm-cli.js"),
-          "install",
-          "--prefix",
-          prefix,
-          "--omit=dev",
-          "--no-audit",
-          "--no-fund",
-          "--no-save",
-          "--cpu",
-          install.cpu,
-          "--os",
-          "linux",
-          "--libc",
-          "glibc",
-          "--ignore-scripts",
-          `${install.package}@${install.version}`,
-        ],
-        { env: { ...process.env, PATH: `${dirname(process.execPath)}:${process.env.PATH}` } },
-      );
-      const installed = join(tree, binary);
-      if (!existsSync(installed))
-        die(`npm installed no ${installed}; check that ${install.package}@${install.version} is published`);
-      chmodSync(installed, 0o755);
-      return [];
-    },
-  };
-};
-
 const installGit = async (tree, pins) => {
   const dpkgDeb = tool("dpkg-deb");
   for (const deb of [pins.git, pins.libcurl]) run(dpkgDeb, ["-x", await download(deb), tree]);
@@ -393,53 +288,6 @@ const installGit = async (tree, pins) => {
       member,
     ]);
   return [pins.git, pins.libcurl, pins.gh, pins.recall];
-};
-
-const ownByRoot = (tree, image) => {
-  const listing = run("find", [tree, "-mindepth", "1", "-printf", "/%P\\n"], {
-    stdio: ["ignore", "pipe", "inherit"],
-    maxBuffer: 2 ** 30,
-  });
-  const commands = listing.stdout
-    .toString()
-    .split("\n")
-    .filter(Boolean)
-    .map((path) => `"${path}"`)
-    .flatMap((path) => [`sif ${path} uid 0`, `sif ${path} gid 0`]);
-  const script = `${image}.debugfs`;
-  writeFileSync(script, `${commands.join("\n")}\n`);
-  spawnSync(tool("debugfs"), ["-w", "-f", script, image], { stdio: "ignore" });
-  rmSync(script);
-};
-
-const treeBytes = (tree) =>
-  Number(
-    run("du", ["-sb", tree], { stdio: ["ignore", "pipe", "inherit"] })
-      .stdout.toString()
-      .split("\t")[0],
-  );
-
-const packOci = (rootfs, layout, config, arch) => {
-  const umoci = tool("umoci");
-  const image = `${layout}:${OCI_TAG}`;
-  rmSync(layout, { recursive: true, force: true });
-  run(umoci, ["init", "--layout", layout]);
-  run(umoci, ["new", "--image", image]);
-  run(umoci, [
-    "config",
-    "--image",
-    image,
-    "--no-history",
-    "--os",
-    "linux",
-    "--architecture",
-    arch,
-    "--config.workingdir",
-    config.workingDirectory,
-    ...Object.entries(config.environment).flatMap(([name, value]) => ["--config.env", `${name}=${value}`]),
-  ]);
-  run(umoci, ["raw", "add-layer", "--image", image, "--history.created_by", config.createdBy, rootfs]);
-  run(umoci, ["gc", "--layout", layout]);
 };
 
 const unpackRootfs = async (tree, pins) => {
@@ -601,21 +449,14 @@ const stampUpdated = (tree) => {
   for (const dir of ["etc", "var"]) writeFileSync(join(tree, dir, ".updated"), `TIMESTAMP_NSEC=${mtimeNs}\n`);
 };
 
-const packImage = async (work, tree, pins, out, ociConfig) => {
-  const [mkfs, e2fsck] = [tool("mkfs.ext4"), tool("e2fsck")];
+const packImage = async (work, tree, pins, out) => {
   run("chmod", ["-R", "u+rwX", tree]);
-  const image = join(work, "image.ext4");
-  const mib = Math.ceil(treeBytes(tree) / 2 ** 20) + 256;
-  run(mkfs, ["-q", "-F", "-d", tree, "-E", "root_owner=0:0", "-L", "rootfs", image, `${mib}M`]);
-  ownByRoot(tree, image);
-  run(e2fsck, ["-fn", image], { stdio: ["ignore", "ignore", "inherit"] });
+  const image = join(work, "image.squashfs");
+  run(tool("mksquashfs"), [tree, image, "-comp", "zstd", "-all-root", "-mkfs-time", "0", "-noappend"]);
   const imageDigest = await sha256(image);
   const kernel = await download(pins.kernel);
   copyFileSync(kernel, join(out, `${pins.kernel.digest}.vmlinux`));
-  renameSync(image, join(out, `${imageDigest}.ext4`));
-  const rootfs = join(out, `${imageDigest}.rootfs.tar`);
-  run("tar", ["-C", tree, "--sort=name", "--numeric-owner", "--owner=0", "--group=0", "-cf", rootfs, "."]);
-  packOci(rootfs, join(out, `oci-${imageDigest}`), ociConfig, pins.arch);
+  renameSync(image, join(out, `${imageDigest}.squashfs`));
   return imageDigest;
 };
 
@@ -632,11 +473,7 @@ const buildBase = async (pins) => {
     writeFileSync(join(tree, "etc/tumpel/base-layout"), `${BaseLayout.Version}\n`);
     const components = await installDevTools(tree, pins, work);
     stampUpdated(tree);
-    const imageDigest = await packImage(work, tree, pins, out, {
-      workingDirectory: WORKING_DIRECTORY,
-      environment: ENVIRONMENT,
-      createdBy: `tumpel guest:image base ${BaseLayout.Version}`,
-    });
+    const imageDigest = await packImage(work, tree, pins, out);
     const manifest = BaseImageManifestSchema.parse({
       imageDigest,
       kernelUrl: pins.kernel.url,
@@ -647,46 +484,6 @@ const buildBase = async (pins) => {
       components,
     });
     const manifestPath = join(out, `${imageDigest}.json`);
-    writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
-    console.log(manifestPath);
-  } finally {
-    run("chmod", ["-R", "u+w", work]);
-    rmSync(work, { recursive: true, force: true });
-  }
-};
-
-const buildImage = async (name, pins) => {
-  const recipe = recipeFor(name, pins);
-  const work = join(OUT, `.build-${process.pid}`);
-  const tree = join(work, "tree");
-  mkdirSync(work, { recursive: true });
-  try {
-    await unpackRootfs(tree, pins);
-    copyFileSync(pins.guestBin, join(tree, "usr/local/bin/tumpel-guest"));
-    chmodSync(join(tree, "usr/local/bin/tumpel-guest"), 0o755);
-    writeFileSync(join(tree, "usr/local/sbin/tumpel-init"), INIT, { mode: 0o755 });
-    writeFileSync(join(tree, "etc/systemd/system/tumpel-guest.service"), UNIT);
-    symlinkSync(
-      "/etc/systemd/system/tumpel-guest.service",
-      join(tree, "etc/systemd/system/multi-user.target.wants/tumpel-guest.service"),
-    );
-    writeFileSync(join(tree, "etc/tumpel/guest.json"), `${JSON.stringify(recipe.harness, null, 2)}\n`);
-    const components = [...(await installDevTools(tree, pins, work)), ...(await recipe.install(tree))];
-    const imageDigest = await packImage(work, tree, pins, OUT, {
-      workingDirectory: recipe.harness.workingDirectory,
-      environment: recipe.harness.environment,
-      createdBy: `tumpel guest:image ${recipe.harness.harness} ${recipe.harness.harnessVersion}`,
-    });
-    const manifest = GuestImageManifestSchema.parse({
-      imageDigest,
-      kernelUrl: pins.kernel.url,
-      kernelDigest: pins.kernel.digest,
-      baseRootfsUrl: pins.rootfs.url,
-      baseRootfsDigest: pins.rootfs.digest,
-      harness: recipe.harness,
-      components,
-    });
-    const manifestPath = join(OUT, `${imageDigest}.json`);
     writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
     console.log(manifestPath);
   } finally {
@@ -712,10 +509,7 @@ const checkSources = async (pins) => {
 
 const main = async () => {
   const [name, arch = HOST_ARCH[process.arch]] = process.argv.slice(2);
-  if (!name)
-    die(
-      `pass a harness and optionally an architecture: npm run guest:image -- <base|${layerHarnesses().join("|")}|all|sources> [amd64|arm64]`,
-    );
+  if (name !== "base" && name !== "sources") die("run npm run guest:image -- <base|sources> [amd64|arm64]");
   if (!PINS[arch]) die(`no pins for architecture ${arch}; pass amd64 or arm64`);
   const pins = pinsFor(arch);
   if (name === "sources") {
@@ -723,15 +517,7 @@ const main = async () => {
     return;
   }
   if (!RELEASE_ARCHITECTURES.includes(arch)) die(disabledReason(arch));
-  if (name === "base") {
-    await buildBase(pins);
-    return;
-  }
-  if (!existsSync(pins.guestBin))
-    die(
-      `${pins.guestBin} is missing; fetch the pinned guest with npm run release:fetch -- guest, or set TUMPEL_GUEST_BIN to a tumpel-guest binary`,
-    );
-  for (const harness of name === "all" ? layerHarnesses() : [name]) await buildImage(harness, pins);
+  await buildBase(pins);
 };
 
 await main();

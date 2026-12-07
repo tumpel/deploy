@@ -15,7 +15,6 @@ import { basename, dirname, join } from "node:path";
 import {
   BaseImageManifestSchema,
   BaseLayout,
-  GuestImageManifestSchema,
   GuestProtocol,
   HarnessLayerManifestSchema,
   ImageReleaseSchema,
@@ -57,7 +56,6 @@ const IMAGE_RELEASE_TAG = /^images-v\d+\.\d+\.\d+$/;
 const REQUEST_SECONDS = 900;
 const SIGNED_SECONDS = 3600;
 
-const ImageFragmentSchema = ReleaseManifestSchema.pick({ images: true });
 const BaseFragmentSchema = ImageReleaseSchema.pick({ bases: true });
 const PublishedImagesSchema = ImageReleaseSchema.pick({
   imageReleaseVersion: true,
@@ -190,33 +188,6 @@ const uploadFile = async (store, key, path) => {
   return { digest, size };
 };
 
-const OCI_MANIFEST = "application/vnd.oci.image.manifest.v1+json";
-
-const uploadOci = async (store, prefix, layout) => {
-  const index = JSON.parse(readFileSync(join(layout, "index.json"), "utf8"));
-  const manifests = (index.manifests ?? []).filter((entry) => entry.mediaType === OCI_MANIFEST);
-  if (manifests.length !== 1)
-    die(
-      `${layout}/index.json names ${manifests.length} image manifests, not one; pack the image again with npm run guest:image`,
-    );
-  const ociDigest = String(manifests[0].digest).replace(/^sha256:/, "");
-  const blobs = join(layout, "blobs", "sha256");
-  const names = readdirSync(blobs);
-  if (!names.includes(ociDigest)) die(`${layout} lacks its manifest blob ${ociDigest}; pack the image again`);
-  for (const name of names) {
-    const path = join(blobs, name);
-    const digest = await sha256(path);
-    if (digest !== name) die(`${path} has digest ${digest}; pack the image again with npm run guest:image`);
-    await uploadFile(store, `${prefix}/${name}`, path);
-  }
-  const manifest = JSON.parse(readFileSync(join(blobs, ociDigest), "utf8"));
-  const config = JSON.parse(readFileSync(join(blobs, String(manifest.config.digest).replace(/^sha256:/, "")), "utf8"));
-  const diffIds = (config.rootfs?.diff_ids ?? []).map((id) => String(id).replace(/^sha256:/, ""));
-  if (diffIds.length !== 1)
-    die(`${layout} names ${diffIds.length} layers, not one; pack the image again with npm run guest:image`);
-  return { ociDigest, rootfsDigest: diffIds[0] };
-};
-
 const architectureOf = (arch) => {
   const architecture = ARCHITECTURES[arch];
   if (!architecture) die(`no architecture ${arch}; pass amd64 or arm64`);
@@ -234,59 +205,6 @@ const readFragments = (fragmentDir, schema, command) => {
   const files = readdirSync(fragmentDir, { recursive: true }).filter((name) => String(name).endsWith(".json"));
   if (files.length === 0) die(`${fragmentDir} holds no fragments; run release:publish ${command} first`);
   return files.map((name) => schema.parse(JSON.parse(readFileSync(join(fragmentDir, String(name)), "utf8"))));
-};
-
-const uploadImages = async (arch, imageDir, fragmentPath) => {
-  const architecture = architectureOf(arch);
-  const store = storage();
-  const manifests = readdirSync(imageDir).filter((name) => /^[0-9a-f]{64}\.json$/.test(name));
-  if (manifests.length === 0) die(`${imageDir} holds no <imageDigest>.json; build the images with npm run guest:image`);
-  const uploadImage = async (name) => {
-    const manifestPath = join(imageDir, name);
-    const manifest = GuestImageManifestSchema.parse(JSON.parse(readFileSync(manifestPath, "utf8")));
-    const { harness, harnessVersion } = manifest.harness;
-    const prefix = `images/${harness}/${harnessVersion}/${arch}`;
-    const image = await uploadFile(
-      store,
-      `${prefix}/${manifest.imageDigest}`,
-      join(imageDir, `${manifest.imageDigest}.ext4`),
-    );
-    const kernel = await uploadFile(
-      store,
-      `kernels/${arch}/${manifest.kernelDigest}`,
-      join(imageDir, `${manifest.kernelDigest}.vmlinux`),
-    );
-    const manifestDigest = await sha256(manifestPath);
-    await uploadFile(store, `${prefix}/${manifestDigest}`, manifestPath);
-    const { ociDigest, rootfsDigest } = await uploadOci(
-      store,
-      `oci/${harness}/${harnessVersion}/${arch}`,
-      join(imageDir, `oci-${manifest.imageDigest}`),
-    );
-    const rootfsTar = join(imageDir, `${manifest.imageDigest}.rootfs.tar`);
-    const rootfsActual = await sha256(rootfsTar);
-    if (rootfsActual !== rootfsDigest)
-      die(
-        `the OCI image of ${name} names layer ${rootfsDigest}, ${rootfsTar} is ${rootfsActual}; build the image again`,
-      );
-    await uploadFile(store, `${prefix}/rootfs/${rootfsDigest}`, rootfsTar);
-    if (image.digest !== manifest.imageDigest)
-      die(`${name} names image ${manifest.imageDigest}, the file is ${image.digest}`);
-    if (kernel.digest !== manifest.kernelDigest)
-      die(`${name} names kernel ${manifest.kernelDigest}, the file is ${kernel.digest}`);
-    return {
-      harness,
-      harnessVersion,
-      architecture,
-      imageDigest: image.digest,
-      kernelDigest: kernel.digest,
-      manifestDigest,
-      ociDigest,
-      rootfsDigest,
-    };
-  };
-  const images = await Promise.all(manifests.map(uploadImage));
-  writeFragment(fragmentPath, ImageFragmentSchema.parse({ images }));
 };
 
 const planLayers = async (arch, planPath) => {
@@ -368,7 +286,7 @@ const uploadBase = async (arch, baseDir, fragmentPath) => {
   const image = await uploadFile(
     store,
     `${prefix}/${manifest.imageDigest}`,
-    join(baseDir, `${manifest.imageDigest}.ext4`),
+    join(baseDir, `${manifest.imageDigest}.squashfs`),
   );
   if (image.digest !== manifest.imageDigest)
     die(`${manifestPath} names image ${manifest.imageDigest}, the file is ${image.digest}`);
@@ -381,16 +299,6 @@ const uploadBase = async (arch, baseDir, fragmentPath) => {
     die(`${manifestPath} names kernel ${manifest.kernelDigest}, the file is ${kernel.digest}`);
   const manifestDigest = await sha256(manifestPath);
   await uploadFile(store, `${prefix}/${manifestDigest}`, manifestPath);
-  const { ociDigest, rootfsDigest } = await uploadOci(
-    store,
-    `oci/base/${arch}`,
-    join(baseDir, `oci-${manifest.imageDigest}`),
-  );
-  const rootfsTar = join(baseDir, `${manifest.imageDigest}.rootfs.tar`);
-  const rootfsActual = await sha256(rootfsTar);
-  if (rootfsActual !== rootfsDigest)
-    die(`the OCI image of the base names layer ${rootfsDigest}, ${rootfsTar} is ${rootfsActual}; build the base again`);
-  await uploadFile(store, `${prefix}/rootfs/${rootfsDigest}`, rootfsTar);
   writeFragment(
     fragmentPath,
     BaseFragmentSchema.parse({
@@ -400,8 +308,6 @@ const uploadBase = async (arch, baseDir, fragmentPath) => {
           imageDigest: image.digest,
           kernelDigest: kernel.digest,
           manifestDigest,
-          ociDigest,
-          rootfsDigest,
         },
       ],
     }),
@@ -431,31 +337,31 @@ const supersededBy = (commit, published) => {
   );
 };
 
-const publishImageRelease = async (fragmentDir, baseFragmentDir) => {
+const publishImageRelease = async (baseFragmentDir) => {
   const imageReleaseVersion = process.env.GITHUB_REF_TYPE === "tag" ? process.env.GITHUB_REF_NAME : undefined;
   if (!imageReleaseVersion || !IMAGE_RELEASE_TAG.test(imageReleaseVersion))
     die(
       `publish an image release only from a tag images-vX.Y.Z; this run is on ${process.env.GITHUB_REF_NAME ?? "(no ref)"}`,
     );
-  const images = readFragments(fragmentDir, ImageFragmentSchema, "images").flatMap((fragment) => fragment.images);
-  const missing = [...ENABLED].filter((architecture) => !images.some((image) => image.architecture === architecture));
-  if (missing.length > 0)
-    die(`the fragments hold no images for ${missing.join(", ")}; build them with npm run guest:image`);
   const bases = readFragments(baseFragmentDir, BaseFragmentSchema, "base").flatMap((fragment) => fragment.bases);
-  const missingBases = [...ENABLED].filter((architecture) => !bases.some((base) => base.architecture === architecture));
-  if (missingBases.length > 0)
-    die(`the base fragments hold no base for ${missingBases.join(", ")}; build it with npm run guest:image -- base`);
+  for (const architecture of ENABLED) {
+    const count = bases.filter((base) => base.architecture === architecture).length;
+    if (count !== 1)
+      die(`the base fragments hold ${count} ${architecture} bases; build one with npm run guest:image -- base`);
+  }
+  if (bases.length !== ENABLED.size)
+    die("the base fragments include a disabled architecture; rebuild the enabled bases");
   const release = ImageReleaseSchema.parse({
     imageReleaseVersion,
     commit: headCommit(),
     guestProtocolVersion: GuestProtocol.Version,
-    images,
+    images: [],
     baseLayoutVersion: BaseLayout.Version,
     bases,
   });
   await putJson(storage(), IMAGE_RELEASE, release);
   console.log(
-    `published ${bucket}/${IMAGE_RELEASE} for ${imageReleaseVersion} with ${images.length} images and ${bases.length} bases; run the release workflow on main to carry them into ${CURRENT}`,
+    `published ${bucket}/${IMAGE_RELEASE} for ${imageReleaseVersion} with ${bases.length} bases; run the release workflow on main to carry them into ${CURRENT}`,
   );
 };
 
@@ -575,13 +481,12 @@ const publishRelease = async (layerFragmentDir) => {
 };
 
 const [command, ...args] = process.argv.slice(2);
-if (command === "images" && args.length === 3) await uploadImages(...args);
-else if (command === "base" && args.length === 3) await uploadBase(...args);
-else if (command === "image-release" && args.length === 2) await publishImageRelease(...args);
+if (command === "base" && args.length === 3) await uploadBase(...args);
+else if (command === "image-release" && args.length === 1) await publishImageRelease(...args);
 else if (command === "layer-plan" && args.length === 2) await planLayers(...args);
 else if (command === "layers" && args.length === 4) await uploadLayers(...args);
 else if (command === "manifest" && args.length === 1) await publishRelease(...args);
 else
   die(
-    `usage: ${basename(process.argv[1])} images <amd64|arm64> <image dir> <fragment.json> | base <amd64|arm64> <base dir> <fragment.json> | image-release <image fragment dir> <base fragment dir> | layer-plan <amd64|arm64> <plan.json> | layers <amd64|arm64> <plan.json> <layer dir> <fragment.json> | manifest <layer fragment dir>`,
+    `usage: ${basename(process.argv[1])} base <amd64|arm64> <base dir> <fragment.json> | image-release <base fragment dir> | layer-plan <amd64|arm64> <plan.json> | layers <amd64|arm64> <plan.json> <layer dir> <fragment.json> | manifest <layer fragment dir>`,
   );

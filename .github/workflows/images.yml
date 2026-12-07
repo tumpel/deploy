@@ -28,10 +28,10 @@ jobs:
         env:
           AMD64: >-
             {"arch": "amd64", "target": "x86_64-unknown-linux-gnu",
-            "packages": "squashfs-tools e2fsprogs dpkg umoci build-essential pkg-config unzip"}
+            "packages": "squashfs-tools dpkg build-essential pkg-config unzip"}
           ARM64: >-
             {"arch": "arm64", "target": "aarch64-unknown-linux-gnu",
-            "packages": "squashfs-tools e2fsprogs dpkg umoci build-essential pkg-config unzip gcc-aarch64-linux-gnu libc6-dev-arm64-cross"}
+            "packages": "squashfs-tools dpkg build-essential pkg-config unzip gcc-aarch64-linux-gnu libc6-dev-arm64-cross"}
         run: |
           if [ "$BUILD_ARM64" = true ]; then include="[$AMD64, $ARM64]"; else include="[$AMD64]"; fi
           echo "include=$include" >> "$GITHUB_OUTPUT"
@@ -46,7 +46,6 @@ jobs:
         include: ${{ fromJSON(needs.plan.outputs.include) }}
     env:
       TUMPEL_IMAGE_DIR: ${{ github.workspace }}/.tmp/images-${{ matrix.arch }}
-      TUMPEL_GUEST_BIN: ${{ github.workspace }}/.tmp/release-binaries/tumpel-guest
     steps:
       - name: Free disk space
         run: sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
@@ -66,33 +65,10 @@ jobs:
       - name: Install npm workspaces
         run: npm ci --prefer-offline --no-audit --no-fund
 
-      - name: Fetch the guest of the supervisor release-pins.json names
-        run: npm run release:fetch -- guest
-
-      - name: Build the guest images
-        run: npm run guest:image -- all ${{ matrix.arch }}
-
       - name: Build the base image
         run: npm run guest:image -- base ${{ matrix.arch }}
 
-      - name: Upload the images and kernels
-        env:
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          R2_RELEASES_ACCESS_KEY_ID: ${{ secrets.R2_RELEASES_ACCESS_KEY_ID }}
-          R2_RELEASES_SECRET_ACCESS_KEY: ${{ secrets.R2_RELEASES_SECRET_ACCESS_KEY }}
-        run: >-
-          npm run release:publish -- images ${{ matrix.arch }}
-          "$TUMPEL_IMAGE_DIR"
-          ".tmp/fragments/${{ matrix.arch }}.json"
-
-      - uses: actions/upload-artifact@v7
-        with:
-          name: images-${{ matrix.arch }}
-          path: .tmp/fragments/${{ matrix.arch }}.json
-          if-no-files-found: error
-          retention-days: 7
-
-      - name: Upload the base image
+      - name: Upload the base image and kernel
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           R2_RELEASES_ACCESS_KEY_ID: ${{ secrets.R2_RELEASES_ACCESS_KEY_ID }}
@@ -133,17 +109,12 @@ jobs:
 
       - uses: actions/download-artifact@v8
         with:
-          pattern: images-*
-          path: .tmp/fragments
-
-      - uses: actions/download-artifact@v8
-        with:
           pattern: bases-*
           path: .tmp/base-fragments
 
-      - name: Write images.json with the bases and carry the images into current.json
+      - name: Write images.json with the bases
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           R2_RELEASES_ACCESS_KEY_ID: ${{ secrets.R2_RELEASES_ACCESS_KEY_ID }}
           R2_RELEASES_SECRET_ACCESS_KEY: ${{ secrets.R2_RELEASES_SECRET_ACCESS_KEY }}
-        run: npm run release:publish -- image-release .tmp/fragments .tmp/base-fragments
+        run: npm run release:publish -- image-release .tmp/base-fragments
