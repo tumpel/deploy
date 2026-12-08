@@ -160,6 +160,7 @@ const put = async (store, key, digest, headers, body, size) => {
   );
   if (status !== 200)
     throw new Error(`PUT ${bucket}/${key} answered ${status}: ${text}; check that the R2 token can write ${bucket}`);
+  console.log(`uploaded ${key} (${size} bytes)`);
   return responseHeaders.etag;
 };
 
@@ -178,13 +179,14 @@ const putJson = async (store, key, value, conditions = {}) => {
 
 const uploadFile = async (store, key, path) => {
   const digest = await sha256(path);
+  if (!key.endsWith(`/${digest}`))
+    die(`${path} has digest ${digest}, but ${key} names another digest; rebuild the image`);
   const size = statSync(path).size;
   if (await exists(store, key)) {
     console.log(`kept ${key}`);
     return { digest, size };
   }
   await put(store, key, digest, { "content-type": "application/octet-stream" }, createReadStream(path), size);
-  console.log(`uploaded ${key} (${size} bytes)`);
   return { digest, size };
 };
 
@@ -248,8 +250,6 @@ const uploadLayers = async (arch, planPath, layerDir, fragmentPath) => {
       `${prefix}/${manifest.layerDigest}`,
       join(layerDir, `${manifest.layerDigest}.squashfs`),
     );
-    if (layer.digest !== manifest.layerDigest)
-      die(`${path} names layer ${manifest.layerDigest}, the file is ${layer.digest}`);
     const manifestDigest = await sha256(path);
     await uploadFile(store, `${prefix}/${manifestDigest}`, path);
     const released = ReleaseHarnessLayerSchema.parse({
@@ -288,15 +288,11 @@ const uploadBase = async (arch, baseDir, fragmentPath) => {
     `${prefix}/${manifest.imageDigest}`,
     join(baseDir, `${manifest.imageDigest}.squashfs`),
   );
-  if (image.digest !== manifest.imageDigest)
-    die(`${manifestPath} names image ${manifest.imageDigest}, the file is ${image.digest}`);
   const kernel = await uploadFile(
     store,
     `kernels/${arch}/${manifest.kernelDigest}`,
     join(baseDir, `${manifest.kernelDigest}.vmlinux`),
   );
-  if (kernel.digest !== manifest.kernelDigest)
-    die(`${manifestPath} names kernel ${manifest.kernelDigest}, the file is ${kernel.digest}`);
   const manifestDigest = await sha256(manifestPath);
   await uploadFile(store, `${prefix}/${manifestDigest}`, manifestPath);
   writeFragment(
