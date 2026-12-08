@@ -47,7 +47,7 @@ const UBUNTU_MIRRORS = {
   arm64: ["https://ports.ubuntu.com/ubuntu-ports"],
 };
 const UBUNTU_SNAPSHOT = "https://snapshot.ubuntu.com/ubuntu";
-const GIT_VERSION = "2.43.0-1ubuntu7.4";
+const GIT_VERSION = "2.43.0-1ubuntu7.5";
 const LIBCURL_VERSION = "8.5.0-2ubuntu10.16";
 const GH_VERSION = "2.103.3";
 const RECALL_VERSION = "0.33.0";
@@ -66,7 +66,7 @@ const PINS = {
     target: "x86_64-unknown-linux-gnu",
     kernel: "0ee1eb9074bfe4d90b3a6c0d3ea9c7c7b8c7563e69796fd73e7801db83a67b9f",
     rootfs: "f84ec1241d88414f43c417319fbaa31751d1cf4298f127b004c0bee8d95885c8",
-    git: "c79b7948ef9860c97ec74293a90178676e63368a0711c95c28a55af4edf1adab",
+    git: "ed3a35ddf6bc131de8153dcbb66ffacb62285504d4fbb9ee8f6ef0507b71b77e",
     libcurl: "f3993897876cd03ea10941c9b364965ff95d0226459f31f6c5f5b93562c80798",
     gh: "4c806978ffce1cec70853302a56d70ac6da4f19bae7adca4e1a8ab00633dd91d",
     recall: "5cc2389c274936de4186a042737fc0b54d22847501b2c4606e89c6bfdc100cf2",
@@ -80,7 +80,7 @@ const PINS = {
     target: "aarch64-unknown-linux-gnu",
     kernel: "36640239c15df144c9defef7a74053413053de21469368e99472124e515ced80",
     rootfs: "fc6e9a413344b9ab7e3415598988a9a4a7fd8bd62fc49cf8ce5225ca3b7039b9",
-    git: "b46ef5ad7292f8ae69a7ec18c05e5b40f6c1fca837df2ce4b05b05bd46c9dc2b",
+    git: "10e1c3b8ae696529518a1b7e01b80caa1ee833d30845b684a1ef1b959bcd3a6c",
     libcurl: "057490ffc9901df7fe09913e381442fc7615bb972a1dc4198e38bcf840447e77",
     gh: "ee32df2323c8847f5fac6cb6b4b69ca75828e9329a8f22f677021f7b3306ce63",
     recall: "43a93b07119b0ae79bf4f871797125719b87fba513551c7588b96da635c1d36e",
