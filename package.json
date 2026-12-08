@@ -28,6 +28,7 @@
     "smoke:pi": "node npm-scripts/pi-smoke.mjs",
     "release:publish": "node npm-scripts/release-publish.mjs",
     "release:secrets": "node npm-scripts/release-secrets.mjs",
+    "release:prune": "node npm-scripts/release-prune.mjs",
     "history:split": "node npm-scripts/split/split.mjs",
     "split:sync": "node npm-scripts/split/sync.mjs",
     "release:rc": "node npm-scripts/assemble-rc.mjs",
