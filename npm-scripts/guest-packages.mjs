@@ -589,6 +589,13 @@ export const UBUNTU_PACKAGES = {
       "20260217T024138Z",
     ],
     [
+      "liblzo2-2_2.10-2build4_amd64.deb",
+      "e0d13be155013138b8db4cfe68212b866080af661c78302c2eab0d2f9d0d454e",
+      "main",
+      "lzo2",
+      "20250812T194129Z",
+    ],
+    [
       "libmpc3_1.3.1-1build1.1_amd64.deb",
       "cebe6098bb3d66fdacac9dc6fe406a651216d9c00f27c3f9c159d15d96cdf864",
       "main",
@@ -1049,6 +1056,13 @@ export const UBUNTU_PACKAGES = {
       "main",
       "rpcsvc-proto",
       "20250804T133342Z",
+    ],
+    [
+      "squashfs-tools_4.6.1-1build1_amd64.deb",
+      "87fae263846bab255d4a51ad9fc623685497ad830db60758dde39589c9fdadcb",
+      "main",
+      "squashfs-tools",
+      "20250812T194129Z",
     ],
     [
       "tree_2.1.1-2ubuntu3.24.04.2_amd64.deb",
@@ -1732,6 +1746,13 @@ export const UBUNTU_PACKAGES = {
       "20260217T024138Z",
     ],
     [
+      "liblzo2-2_2.10-2build4_arm64.deb",
+      "f7ab7f7248e47d20535cec8321c03df0b76a7c19f5f3151b01b1d42d363592df",
+      "main",
+      "lzo2",
+      "20250812T194129Z",
+    ],
+    [
       "libmpc3_1.3.1-1build1.1_arm64.deb",
       "efc4a44fb7382db33bf3adbfd0058201fd73d0e56fd48662d653e9a93f6139da",
       "main",
@@ -2185,6 +2206,13 @@ export const UBUNTU_PACKAGES = {
       "main",
       "rpcsvc-proto",
       "20250804T133528Z",
+    ],
+    [
+      "squashfs-tools_4.6.1-1build1_arm64.deb",
+      "fb7ff99193b91b334065b4f3b0ed19288f4bd149669376fe0404fc008fa9642b",
+      "main",
+      "squashfs-tools",
+      "20250812T194129Z",
     ],
     [
       "tree_2.1.1-2ubuntu3.24.04.2_arm64.deb",
