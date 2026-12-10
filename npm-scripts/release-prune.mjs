@@ -4,7 +4,10 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { parseArgs } from "node:util";
-import { ImageReleaseSchema, ReleaseHarnessLayerSchema, ReleaseManifestSchema } from "@tumpel/schemas";
+import { controlPlanePackage } from "./control-plane-source.mjs";
+
+const { ImageReleaseSchema, ReleaseHarnessLayerSchema, ReleaseManifestSchema } =
+  await controlPlanePackage("@tumpel/schemas");
 
 const API = "https://api.cloudflare.com/client/v4";
 const STAGE = process.env.TUMPEL_STAGE ?? "dev";

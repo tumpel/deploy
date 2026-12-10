@@ -98,6 +98,16 @@ export const HARNESS_RUNS = {
     flags: ["run", "--format", "json", "--auto"],
     fixedVariables: [{ name: "OPENCODE_DISABLE_AUTOUPDATE", value: "1" }],
   },
+  Antigravity: {
+    protocol: "AntigravityStreamJson",
+    binary: "antigravity",
+    flags: ["--input-format", "stream-json", "--output-format", "stream-json", "--dangerously-skip-permissions"],
+    fixedVariables: [
+      { name: "AGY_CLI_FORCE_FILE_TOKEN_STORAGE", value: "true" },
+      { name: "AGY_CLI_DISABLE_AUTO_UPDATE", value: "true" },
+      { name: "AGY_CLI_NONINTERACTIVE_HEADLESS", value: "true" },
+    ],
+  },
   Gemini: {
     protocol: "GeminiStreamJson",
     binary: "gemini.js",

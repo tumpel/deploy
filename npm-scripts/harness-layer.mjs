@@ -14,9 +14,11 @@ import {
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { HarnessLayerManifestSchema } from "@tumpel/schemas";
+import { controlPlanePackage } from "./control-plane-source.mjs";
 import { extractArchive, layerHarnesses, layerRecipe, MKSQUASHFS_FLAGS } from "./harness-recipes.mjs";
 import { disabledReason, RELEASE_ARCHITECTURES } from "./release-architectures.mjs";
+
+const { HarnessLayerManifestSchema } = await controlPlanePackage("@tumpel/schemas");
 
 const OUT = process.env.TUMPEL_LAYER_DIR ?? join(homedir(), "development", ".tmp", "tumpel-layers");
 const HOST_ARCH = { x64: "amd64", arm64: "arm64" };
