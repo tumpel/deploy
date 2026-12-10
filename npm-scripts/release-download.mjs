@@ -113,7 +113,10 @@ export const supervisorRelease = async (version) => {
 
 const overlaps = (oldest, version, window) => oldest <= window.Version && version >= window.Oldest;
 
-export const supervisorRefusal = (release, channel, guest, imageGuestProtocolVersion) => {
+const ANTIGRAVITY_CHANNEL = 50;
+const ANTIGRAVITY_GUEST = 17;
+
+export const supervisorRefusal = (release, channel, guest, imageGuestProtocolVersion, antigravity = false) => {
   const pinned = `supervisor ${release.supervisorVersion}`;
   const fix = `pin a supervisor release in ${PINS_PATH} whose window meets it`;
   if (!overlaps(release.channelProtocolOldest, release.channelProtocolVersion, channel))
@@ -125,6 +128,13 @@ export const supervisorRefusal = (release, channel, guest, imageGuestProtocolVer
     imageGuestProtocolVersion > release.guestProtocolVersion
   )
     return `${pinned} speaks guest protocol ${release.guestProtocolOldest} to ${release.guestProtocolVersion}, and the guests of the image release speak ${imageGuestProtocolVersion}; ${fix}, or push a tag images-vX.Y.Z to publish matching images`;
+  if (
+    antigravity &&
+    (release.channelProtocolVersion < ANTIGRAVITY_CHANNEL ||
+      release.guestProtocolOldest > ANTIGRAVITY_GUEST ||
+      release.guestProtocolVersion < ANTIGRAVITY_GUEST)
+  )
+    return `the pinned control plane lists Antigravity, which needs channel protocol ${ANTIGRAVITY_CHANNEL} and guest protocol ${ANTIGRAVITY_GUEST}, and ${pinned} speaks channel ${release.channelProtocolVersion} and guest ${release.guestProtocolOldest} to ${release.guestProtocolVersion}; ${fix}`;
   return undefined;
 };
 
