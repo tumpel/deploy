@@ -43,6 +43,21 @@ test("a pinned supervisor whose window misses the control plane's, this commit's
   );
 });
 
+test("a pinned control plane that lists Antigravity needs a supervisor on channel 50 with guest protocol 17", () => {
+  const ready = { ...RELEASE, channelProtocolVersion: 50, guestProtocolOldest: 9, guestProtocolVersion: 17 };
+  const channel = { Oldest: 39, Version: 53 };
+  const guest = { Oldest: 9, Version: 17 };
+  assert.equal(supervisorRefusal(ready, channel, guest, 17, true), undefined);
+  assert.match(
+    supervisorRefusal({ ...ready, guestProtocolVersion: 16 }, channel, guest, 16, true),
+    /Antigravity, which needs channel protocol 50 and guest protocol 17/,
+  );
+  assert.match(
+    supervisorRefusal({ ...ready, channelProtocolVersion: 49 }, channel, guest, 17, true),
+    /speaks channel 49/,
+  );
+});
+
 test("stage dev runs release candidates, and every stage runs stable releases", () => {
   assert.deepEqual(checkedPins({ supervisor: "0.1.22-rc.3", cli: "0.4.0-rc.2" }, "dev"), {
     supervisor: "0.1.22-rc.3",
