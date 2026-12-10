@@ -364,12 +364,12 @@ const publishImageRelease = async (baseFragmentDir) => {
 const pinnedBinaries = async (imageGuestProtocolVersion, hasAntigravity) => {
   const pins = releasePins();
   const release = await supervisorRelease(pins.supervisor).catch((error) => die(error.message));
-  const refusal = supervisorRefusal(release, CONTROL_PLANE_CHANNEL, GuestProtocol, imageGuestProtocolVersion);
+  const { CHANNEL_PROTOCOL_NEWEST } = await controlPlaneModule("packages/control-plane/src/channel/protocol.ts");
+  if (!Number.isInteger(CHANNEL_PROTOCOL_NEWEST))
+    die("the pinned control plane does not report its negotiated channel cap");
+  const channel = { ...CONTROL_PLANE_CHANNEL, Version: CHANNEL_PROTOCOL_NEWEST };
+  const refusal = supervisorRefusal(release, channel, GuestProtocol, imageGuestProtocolVersion, hasAntigravity);
   if (refusal !== undefined) die(refusal);
-  if (hasAntigravity && (release.guestProtocolOldest > 17 || release.guestProtocolVersion < 17))
-    die(
-      `the release includes Antigravity and supervisor ${pins.supervisor} cannot run guest protocol 17; pin the Antigravity supervisor with the matching control plane`,
-    );
   const pinned = async (architecture) => {
     const listed = release.binaries.find((binary) => binary.architecture === architecture);
     if (!listed) die(`supervisor ${pins.supervisor} carries no ${architecture} binary; pin a release that does`);
