@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { SupervisorReleaseSchema } from "@tumpel/schemas";
+import { ReleaseManifestSchema, SupervisorReleaseSchema } from "@tumpel/schemas";
 
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 export const PINS_PATH = join(ROOT, "release-pins.json");
@@ -31,8 +31,6 @@ export const currentRelease = async (endpoint, stage) => {
   const response = await fetch(url);
   if (!response.ok)
     throw new Error(`GET ${url} answered ${response.status}: ${await response.text()}; publish a release to ${stage}`);
-  const { controlPlanePackage } = await import("./control-plane-source.mjs");
-  const { ReleaseManifestSchema } = await controlPlanePackage("@tumpel/schemas");
   const parsed = ReleaseManifestSchema.safeParse(await response.json());
   if (parsed.success) return parsed.data;
   const issues = parsed.error.issues.map((issue) => `${issue.path.join(".")}: ${issue.message}`).join("; ");

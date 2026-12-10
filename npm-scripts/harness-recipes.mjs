@@ -2,7 +2,8 @@ import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { chmodSync, existsSync, readFileSync, renameSync } from "node:fs";
 import { basename, join } from "node:path";
-import { controlPlaneModule, controlPlanePackage } from "./control-plane-source.mjs";
+import { GuestHarnessSchema } from "@tumpel/schemas";
+import { controlPlaneModule } from "./control-plane-source.mjs";
 import {
   CLONE_SECONDS,
   ENVIRONMENT,
@@ -12,7 +13,6 @@ import {
   WORKING_DIRECTORY,
 } from "./guest-image-settings.mjs";
 
-const { GuestHarnessSchema } = await controlPlanePackage("@tumpel/schemas");
 const { HARNESS_CATALOG } = await controlPlaneModule("packages/control-plane/src/harness-catalog.ts");
 
 export const LAYER_ROOT = "/opt/harness";
