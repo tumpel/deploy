@@ -12,15 +12,7 @@ import {
 } from "node:fs";
 import { request } from "node:https";
 import { basename, dirname, join } from "node:path";
-import {
-  BaseImageManifestSchema,
-  BaseLayout,
-  GuestProtocol,
-  HarnessLayerManifestSchema,
-  ImageReleaseSchema,
-  ReleaseHarnessLayerSchema,
-  ReleaseManifestSchema,
-} from "@tumpel/schemas";
+import { BaseImageManifestSchema, BaseLayout, GuestProtocol } from "@tumpel/schemas";
 import { fetched, github } from "./candidate-source.mjs";
 import { controlPlaneModule, controlPlanePackage } from "./control-plane-source.mjs";
 import { layerHarnesses, layerPrefix, layerRecipe, recipeKey } from "./harness-recipes.mjs";
@@ -39,7 +31,13 @@ import {
 import { candidateFor, publishCandidate, readCandidate } from "./rollout.mjs";
 
 const { CHECKSUM_HEADER, checksumOf, presignUrl } = await controlPlaneModule("packages/control-plane/src/presign.ts");
-const { ChannelProtocol } = await controlPlanePackage("@tumpel/schemas");
+const {
+  ChannelProtocol,
+  HarnessLayerManifestSchema,
+  ImageReleaseSchema,
+  ReleaseHarnessLayerSchema,
+  ReleaseManifestSchema,
+} = await controlPlanePackage("@tumpel/schemas");
 for (const bound of ["Oldest", "Version"])
   if (!Number.isInteger(ChannelProtocol?.[bound]))
     throw new Error(
