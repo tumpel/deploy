@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { ReleaseManifestSchema, SupervisorReleaseSchema } from "@tumpel/schemas";
+import { SupervisorReleaseSchema } from "@tumpel/schemas";
 
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 export const PINS_PATH = join(ROOT, "release-pins.json");
@@ -31,6 +31,8 @@ export const currentRelease = async (endpoint, stage) => {
   const response = await fetch(url);
   if (!response.ok)
     throw new Error(`GET ${url} answered ${response.status}: ${await response.text()}; publish a release to ${stage}`);
+  const { controlPlanePackage } = await import("./control-plane-source.mjs");
+  const { ReleaseManifestSchema } = await controlPlanePackage("@tumpel/schemas");
   const parsed = ReleaseManifestSchema.safeParse(await response.json());
   if (parsed.success) return parsed.data;
   const issues = parsed.error.issues.map((issue) => `${issue.path.join(".")}: ${issue.message}`).join("; ");
@@ -111,7 +113,7 @@ export const supervisorRelease = async (version) => {
 
 const overlaps = (oldest, version, window) => oldest <= window.Version && version >= window.Oldest;
 
-export const supervisorRefusal = (release, channel, guest, imageGuestProtocolVersion, hasAntigravity = false) => {
+export const supervisorRefusal = (release, channel, guest, imageGuestProtocolVersion) => {
   const pinned = `supervisor ${release.supervisorVersion}`;
   const fix = `pin a supervisor release in ${PINS_PATH} whose window meets it`;
   if (!overlaps(release.channelProtocolOldest, release.channelProtocolVersion, channel))
@@ -123,10 +125,6 @@ export const supervisorRefusal = (release, channel, guest, imageGuestProtocolVer
     imageGuestProtocolVersion > release.guestProtocolVersion
   )
     return `${pinned} speaks guest protocol ${release.guestProtocolOldest} to ${release.guestProtocolVersion}, and the guests of the image release speak ${imageGuestProtocolVersion}; ${fix}, or push a tag images-vX.Y.Z to publish matching images`;
-  if (hasAntigravity && Math.min(channel.Version, release.channelProtocolVersion) < 53)
-    return `Antigravity needs channel protocol 53; ${pinned} and the pinned control plane can negotiate only through ${Math.min(channel.Version, release.channelProtocolVersion)}; pin compatible releases together in ${PINS_PATH}`;
-  if (hasAntigravity && (release.guestProtocolOldest > 17 || release.guestProtocolVersion < 17))
-    return `Antigravity needs guest protocol 17; ${pinned} supports ${release.guestProtocolOldest} to ${release.guestProtocolVersion}; ${fix}`;
   return undefined;
 };
 

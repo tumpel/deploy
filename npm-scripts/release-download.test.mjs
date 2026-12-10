@@ -43,28 +43,6 @@ test("a pinned supervisor whose window misses the control plane's, this commit's
   );
 });
 
-test("Antigravity publication requires a negotiated channel of at least 53 and guest protocol 17", () => {
-  const guest = { Oldest: 16, Version: 17 };
-  const channel = { Oldest: 39, Version: 53 };
-  const release = {
-    ...RELEASE,
-    channelProtocolOldest: 39,
-    channelProtocolVersion: 53,
-    guestProtocolOldest: 16,
-    guestProtocolVersion: 17,
-  };
-  assert.equal(supervisorRefusal(release, channel, guest, 17, true), undefined);
-  assert.match(
-    supervisorRefusal({ ...release, channelProtocolVersion: 50 }, channel, guest, 17, true),
-    /channel protocol 53/,
-  );
-  assert.match(supervisorRefusal(release, { ...channel, Version: 50 }, guest, 17, true), /channel protocol 53/);
-  assert.match(
-    supervisorRefusal({ ...release, guestProtocolVersion: 16 }, channel, guest, 16, true),
-    /guest protocol 17/,
-  );
-});
-
 test("stage dev runs release candidates, and every stage runs stable releases", () => {
   assert.deepEqual(checkedPins({ supervisor: "0.1.22-rc.3", cli: "0.4.0-rc.2" }, "dev"), {
     supervisor: "0.1.22-rc.3",

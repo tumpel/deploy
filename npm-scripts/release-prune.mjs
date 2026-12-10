@@ -4,7 +4,10 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { parseArgs } from "node:util";
-import { ImageReleaseSchema, ReleaseHarnessLayerSchema, ReleaseManifestSchema } from "@tumpel/schemas";
+import { controlPlanePackage } from "./control-plane-source.mjs";
+
+const { ImageReleaseSchema, ReleaseHarnessLayerSchema, ReleaseManifestSchema } =
+  await controlPlanePackage("@tumpel/schemas");
 
 const API = "https://api.cloudflare.com/client/v4";
 const STAGE = process.env.TUMPEL_STAGE ?? "dev";
@@ -12,7 +15,10 @@ const BUCKET = `tumpel-releases-${STAGE}`;
 const ENV_FILE = process.env.TUMPEL_CF_ENV ?? join(homedir(), ".config", "tumpel", "cf-env");
 const PREFIXES = ["images/", "kernels/", "layers/", "oci/"];
 const GRACE_MS = 24 * 60 * 60 * 1000;
+const DELETE_BATCH = 10;
+const BATCH_PAUSE_MS = 500;
 const PAGE_PAUSE_MS = 1000;
+const PROGRESS_EVERY = 50;
 const GB = 1024 ** 3;
 
 const die = (message) => {
@@ -20,7 +26,7 @@ const die = (message) => {
   process.exit(1);
 };
 
-parseArgs({ options: {} });
+const { values } = parseArgs({ options: { apply: { type: "boolean", default: false } } });
 
 const settings = () => {
   if (!existsSync(ENV_FILE)) return {};
@@ -47,18 +53,19 @@ if (!token || !account)
 
 const objectPath = (key) => `/accounts/${account}/r2/buckets/${BUCKET}/objects/${encodeURIComponent(key)}`;
 
-const read = async (path) => {
+const call = async (method, path) => {
   const response = await fetch(`${API}${path}`, {
+    method,
     headers: { authorization: `Bearer ${token}` },
     signal: AbortSignal.timeout(60_000),
   });
   if (!response.ok && response.status !== 404)
-    die(`GET ${BUCKET} answered ${response.status}; give the token read access to ${BUCKET}`);
+    die(`${method} ${BUCKET} answered ${response.status}; the token needs Workers R2 Storage Write on ${BUCKET}`);
   return response;
 };
 
 const readJson = async (key) => {
-  const response = await read(objectPath(key));
+  const response = await call("GET", objectPath(key));
   if (response.status === 404) return undefined;
   return response.json();
 };
@@ -68,7 +75,7 @@ const listPrefix = async (prefix) => {
   let cursor;
   do {
     const query = new URLSearchParams({ prefix, per_page: "1000", ...(cursor ? { cursor } : {}) });
-    const response = await read(`/accounts/${account}/r2/buckets/${BUCKET}/objects?${query}`);
+    const response = await call("GET", `/accounts/${account}/r2/buckets/${BUCKET}/objects?${query}`);
     const body = await response.json();
     objects.push(
       ...body.result.map((object) => ({
@@ -135,7 +142,18 @@ for (const prefix of PREFIXES) {
     const bytes = objects.reduce((sum, object) => sum + object.size, 0);
     return `${objects.length} objects ${(bytes / GB).toFixed(2)} GB`;
   };
-  console.log(`${prefix.padEnd(8)} keep ${total(true)}, unreferenced ${total(false)}`);
+  console.log(`${prefix.padEnd(8)} keep ${total(true)}, delete ${total(false)}`);
 }
 
-console.log(`Read-only plan: ${plan.filter((object) => !object.keep).length} unreferenced objects.`);
+const dead = plan.filter((object) => !object.keep);
+if (!values.apply) {
+  console.log(`dry run: ${dead.length} objects would be deleted; pass --apply to delete them`);
+  process.exit(0);
+}
+
+for (let start = 0; start < dead.length; start += DELETE_BATCH) {
+  for (const object of dead.slice(start, start + DELETE_BATCH)) await call("DELETE", objectPath(object.key));
+  const done = Math.min(start + DELETE_BATCH, dead.length);
+  if (done % PROGRESS_EVERY === 0 || done === dead.length) console.log(`deleted ${done} of ${dead.length}`);
+  if (done < dead.length) await sleep(BATCH_PAUSE_MS);
+}

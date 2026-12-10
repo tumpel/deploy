@@ -12,15 +12,7 @@ import {
 } from "node:fs";
 import { request } from "node:https";
 import { basename, dirname, join } from "node:path";
-import {
-  BaseImageManifestSchema,
-  BaseLayout,
-  GuestProtocol,
-  HarnessLayerManifestSchema,
-  ImageReleaseSchema,
-  ReleaseHarnessLayerSchema,
-  ReleaseManifestSchema,
-} from "@tumpel/schemas";
+import { BaseImageManifestSchema, BaseLayout, GuestProtocol } from "@tumpel/schemas";
 import { fetched, github } from "./candidate-source.mjs";
 import { controlPlaneModule, controlPlanePackage } from "./control-plane-source.mjs";
 import { layerHarnesses, layerPrefix, layerRecipe, recipeKey } from "./harness-recipes.mjs";
@@ -39,7 +31,13 @@ import {
 import { candidateFor, publishCandidate, readCandidate } from "./rollout.mjs";
 
 const { CHECKSUM_HEADER, checksumOf, presignUrl } = await controlPlaneModule("packages/control-plane/src/presign.ts");
-const { ChannelProtocol } = await controlPlanePackage("@tumpel/schemas");
+const {
+  ChannelProtocol,
+  HarnessLayerManifestSchema,
+  ImageReleaseSchema,
+  ReleaseHarnessLayerSchema,
+  ReleaseManifestSchema,
+} = await controlPlanePackage("@tumpel/schemas");
 for (const bound of ["Oldest", "Version"])
   if (!Number.isInteger(ChannelProtocol?.[bound]))
     throw new Error(
@@ -361,14 +359,10 @@ const publishImageRelease = async (baseFragmentDir) => {
   );
 };
 
-const pinnedBinaries = async (imageGuestProtocolVersion, hasAntigravity) => {
+const pinnedBinaries = async (imageGuestProtocolVersion) => {
   const pins = releasePins();
   const release = await supervisorRelease(pins.supervisor).catch((error) => die(error.message));
-  const { CHANNEL_PROTOCOL_NEWEST } = await controlPlaneModule("packages/control-plane/src/channel/protocol.ts");
-  if (!Number.isInteger(CHANNEL_PROTOCOL_NEWEST))
-    die("the pinned control plane does not report its negotiated channel cap");
-  const channel = { ...CONTROL_PLANE_CHANNEL, Version: CHANNEL_PROTOCOL_NEWEST };
-  const refusal = supervisorRefusal(release, channel, GuestProtocol, imageGuestProtocolVersion, hasAntigravity);
+  const refusal = supervisorRefusal(release, CONTROL_PLANE_CHANNEL, GuestProtocol, imageGuestProtocolVersion);
   if (refusal !== undefined) die(refusal);
   const pinned = async (architecture) => {
     const listed = release.binaries.find((binary) => binary.architecture === architecture);
@@ -426,10 +420,7 @@ const publishRelease = async (layerFragmentDir) => {
     die(
       `${bucket}/${IMAGE_RELEASE} holds image release ${imageReleaseVersion}, whose guests speak guest protocol ${guestProtocolVersion}, and this commit speaks ${GuestProtocol.Oldest} to ${GuestProtocol.Version}; push a tag images-vX.Y.Z on this commit to publish matching images, then run the release workflow on main`,
     );
-  const { pins, channelProtocolVersion, supervisors, clis } = await pinnedBinaries(
-    guestProtocolVersion,
-    harnessLayers.some((layer) => layer.harness === "Antigravity"),
-  );
+  const { pins, channelProtocolVersion, supervisors, clis } = await pinnedBinaries(guestProtocolVersion);
   const commit = headCommit();
   const current = await readJson(store, CURRENT);
   if (current !== undefined) {
