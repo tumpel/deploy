@@ -133,6 +133,7 @@ const main = async () => {
     supervisor: (pinned) => latestRelease("tumpel/supervisor", pinned),
     cli: (pinned) => latestRelease("tumpel/cli", pinned),
     controlPlane: (pinned) => latestCheckedCommit("tumpel/control-plane", pinned, github, candidate),
+    dashboard: (pinned) => latestCheckedCommit("tumpel/dashboard", pinned, github, candidate),
     infra: (pinned) => latestCheckedCommit("tumpel/infra", pinned, github, candidate),
   };
   const unknown = Object.keys(pins).filter((name) => !(name in SOURCES));

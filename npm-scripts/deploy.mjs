@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { spawnSync } from "node:child_process";
 import { createPublicKey } from "node:crypto";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -15,6 +15,7 @@ const BUILDER_BUCKET = "tumpel-builder-secrets";
 const HANDOFF_OBJECT = `infra-outputs-${STAGE}.json`;
 const PLACEHOLDER_DATABASE_ID = "00000000-0000-0000-0000-000000000000";
 const REPOSITORY = "https://github.com/tumpel/control-plane.git";
+const DASHBOARD_REPOSITORY = "https://github.com/tumpel/dashboard.git";
 
 const die = (message) => {
   console.error(`deploy: ${message}`);
@@ -33,9 +34,12 @@ const pins = JSON.parse(readFileSync(PINS, "utf8"));
 const candidate = candidateFor(readCandidate(new URL("../release-candidate.json", import.meta.url)), pins, STAGE);
 const pin = pins.controlPlane;
 if (!pin) die("release-pins.json names no controlPlane");
+const dashboardPin = pins.dashboard;
+if (!dashboardPin) die("release-pins.json names no dashboard");
 const ROOT = mkdtempSync(join(tmpdir(), "control-plane-"));
 const PACKAGE = join(ROOT, "packages", "control-plane");
 const DASHBOARD = join(ROOT, "packages", "dashboard-site");
+const DASHBOARD_SOURCE = join(ROOT, "dashboard-source");
 const wranglerEnv = {
   ...Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("WRANGLER_CI_"))),
   CLOUDFLARE_API_TOKEN: token,
@@ -61,6 +65,15 @@ run("git", ["init", "--quiet"]);
 run("git", ["fetch", "--quiet", "--depth", "1", REPOSITORY, pin]);
 run("git", ["checkout", "--quiet", "FETCH_HEAD"]);
 run("npm", ["ci", "--no-audit", "--no-fund"]);
+
+if (!candidate) {
+  mkdirSync(DASHBOARD_SOURCE);
+  run("git", ["init", "--quiet"], { cwd: DASHBOARD_SOURCE });
+  run("git", ["fetch", "--quiet", "--depth", "1", DASHBOARD_REPOSITORY, dashboardPin], { cwd: DASHBOARD_SOURCE });
+  run("git", ["checkout", "--quiet", "FETCH_HEAD"], { cwd: DASHBOARD_SOURCE });
+  run("npm", ["ci", "--no-audit", "--no-fund"], { cwd: DASHBOARD_SOURCE });
+  run("npm", ["run", "build"], { cwd: DASHBOARD_SOURCE });
+}
 
 const readHandoff = async () => {
   const path = `/accounts/${accountId}/r2/buckets/${BUILDER_BUCKET}/objects/${encodeURIComponent(HANDOFF_OBJECT)}`;
@@ -101,7 +114,16 @@ const releaseObject = async (key, value) => {
     );
   return value === undefined ? response.json() : undefined;
 };
-const dashboard = async () => wrangler(["deploy", "--var", `API_ORIGIN:https://${handoff.hostname}`], DASHBOARD);
+const dashboard = async () =>
+  wrangler(
+    [
+      "deploy",
+      ...(candidate ? [] : ["--assets", join(DASHBOARD_SOURCE, "packages", "dashboard", "dist")]),
+      "--var",
+      `API_ORIGIN:https://${handoff.hostname}`,
+    ],
+    DASHBOARD,
+  );
 await activateCandidate(candidate, {
   pins,
   handoff: readHandoff,
