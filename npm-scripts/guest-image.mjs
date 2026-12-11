@@ -289,7 +289,9 @@ const installGit = async (tree, pins) => {
     ]);
   if (pins.arch === HOST_ARCH[process.arch]) {
     const recall = join(local, "bin/recall");
-    const version = run(recall, ["--version"], { stdio: ["ignore", "pipe", "inherit"] }).stdout.toString().trim();
+    const version = run(recall, ["--version"], { stdio: ["ignore", "pipe", "inherit"] })
+      .stdout.toString()
+      .trim();
     if (version !== `recall ${RECALL_VERSION}`)
       die(`${version} does not match the pinned recall ${RECALL_VERSION}; check the release archive`);
     const listen = run(recall, ["listen", "--help"], { stdio: ["ignore", "pipe", "inherit"] }).stdout.toString();
