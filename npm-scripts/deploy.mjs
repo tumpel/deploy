@@ -16,7 +16,6 @@ const HANDOFF_OBJECT = `infra-outputs-${STAGE}.json`;
 const PLACEHOLDER_DATABASE_ID = "00000000-0000-0000-0000-000000000000";
 const REPOSITORY = "https://github.com/tumpel/control-plane.git";
 const DASHBOARD_REPOSITORY = "https://github.com/tumpel/dashboard.git";
-const DASHBOARD_DIST = "../../node_modules/@tumpel/dashboard/dist";
 
 const die = (message) => {
   console.error(`deploy: ${message}`);
@@ -67,16 +66,14 @@ run("git", ["fetch", "--quiet", "--depth", "1", REPOSITORY, pin]);
 run("git", ["checkout", "--quiet", "FETCH_HEAD"]);
 run("npm", ["ci", "--no-audit", "--no-fund"]);
 
-mkdirSync(DASHBOARD_SOURCE);
-run("git", ["init", "--quiet"], { cwd: DASHBOARD_SOURCE });
-run("git", ["fetch", "--quiet", "--depth", "1", DASHBOARD_REPOSITORY, dashboardPin], { cwd: DASHBOARD_SOURCE });
-run("git", ["checkout", "--quiet", "FETCH_HEAD"], { cwd: DASHBOARD_SOURCE });
-run("npm", ["ci", "--no-audit", "--no-fund"], { cwd: DASHBOARD_SOURCE });
-run("npm", ["run", "build"], { cwd: DASHBOARD_SOURCE });
-const dashboardConfig = join(DASHBOARD, "wrangler.jsonc");
-const dashboardJson = readFileSync(dashboardConfig, "utf8");
-if (!dashboardJson.includes(DASHBOARD_DIST)) die(`${dashboardConfig} no longer serves ${DASHBOARD_DIST}`);
-writeFileSync(dashboardConfig, dashboardJson.replace(DASHBOARD_DIST, join(DASHBOARD_SOURCE, "packages", "dashboard", "dist")));
+if (!candidate) {
+  mkdirSync(DASHBOARD_SOURCE);
+  run("git", ["init", "--quiet"], { cwd: DASHBOARD_SOURCE });
+  run("git", ["fetch", "--quiet", "--depth", "1", DASHBOARD_REPOSITORY, dashboardPin], { cwd: DASHBOARD_SOURCE });
+  run("git", ["checkout", "--quiet", "FETCH_HEAD"], { cwd: DASHBOARD_SOURCE });
+  run("npm", ["ci", "--no-audit", "--no-fund"], { cwd: DASHBOARD_SOURCE });
+  run("npm", ["run", "build"], { cwd: DASHBOARD_SOURCE });
+}
 
 const readHandoff = async () => {
   const path = `/accounts/${accountId}/r2/buckets/${BUILDER_BUCKET}/objects/${encodeURIComponent(HANDOFF_OBJECT)}`;
@@ -117,7 +114,16 @@ const releaseObject = async (key, value) => {
     );
   return value === undefined ? response.json() : undefined;
 };
-const dashboard = async () => wrangler(["deploy", "--var", `API_ORIGIN:https://${handoff.hostname}`], DASHBOARD);
+const dashboard = async () =>
+  wrangler(
+    [
+      "deploy",
+      ...(candidate ? [] : ["--assets", join(DASHBOARD_SOURCE, "packages", "dashboard", "dist")]),
+      "--var",
+      `API_ORIGIN:https://${handoff.hostname}`,
+    ],
+    DASHBOARD,
+  );
 await activateCandidate(candidate, {
   pins,
   handoff: readHandoff,
