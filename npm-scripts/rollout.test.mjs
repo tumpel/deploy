@@ -33,12 +33,7 @@ test("latest release selection projects the listing to draft state and tag names
   assert.deepEqual(calls, [
     {
       command: "gh",
-      args: [
-        "api",
-        "repos/tumpel/supervisor/releases?per_page=100",
-        "--jq",
-        "[.[] | {draft, tag_name}]",
-      ],
+      args: ["api", "repos/tumpel/supervisor/releases?per_page=100", "--jq", "[.[] | {draft, tag_name}]"],
     },
   ]);
 });
