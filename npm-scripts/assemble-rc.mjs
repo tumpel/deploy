@@ -50,9 +50,9 @@ const compareVersions = (a, b) => {
   return left.pre.length - right.pre.length;
 };
 
-const latestRelease = (repository, pinned) => {
+export const latestRelease = (repository, pinned, runCommand = run) => {
   const releases = JSON.parse(
-    run("gh", ["api", `repos/${repository}/releases?per_page=100`, "--jq", "[.[] | {draft, tag_name}]"]),
+    runCommand("gh", ["api", `repos/${repository}/releases?per_page=100`, "--jq", "[.[] | {draft, tag_name}]"]),
   );
   const versions = releases
     .filter((release) => !release.draft)

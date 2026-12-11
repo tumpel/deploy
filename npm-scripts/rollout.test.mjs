@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { advancePublishedCandidate, assembleCandidate, latestCheckedCommit } from "./assemble-rc.mjs";
+import { advancePublishedCandidate, assembleCandidate, latestCheckedCommit, latestRelease } from "./assemble-rc.mjs";
 import { candidateSource } from "./candidate-source.mjs";
 import {
   activateCandidate,
@@ -18,6 +18,30 @@ import {
   readyClients,
   verifyDashboard,
 } from "./rollout.mjs";
+
+test("latest release selection projects the listing to draft state and tag names", () => {
+  const calls = [];
+  const latest = latestRelease("tumpel/supervisor", "0.3.0-rc.47", (command, args) => {
+    calls.push({ command, args });
+    return JSON.stringify([
+      { draft: false, tag_name: "v0.3.0-rc.47" },
+      { draft: true, tag_name: "v0.4.0" },
+      { draft: false, tag_name: "v0.3.0" },
+    ]);
+  });
+  assert.equal(latest, "0.3.0");
+  assert.deepEqual(calls, [
+    {
+      command: "gh",
+      args: [
+        "api",
+        "repos/tumpel/supervisor/releases?per_page=100",
+        "--jq",
+        "[.[] | {draft, tag_name}]",
+      ],
+    },
+  ]);
+});
 
 test("today's pin PR and release without evidence retain their deployment and publication effects", async () => {
   const dir = mkdtempSync(join(tmpdir(), "rollout-test-"));
