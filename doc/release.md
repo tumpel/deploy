@@ -34,14 +34,14 @@ flowchart LR
 | cli           | GitHub pre-release `vX.Y.Z-rc.N` with the binary and its `.sha256`                 | `cli` in `release-pins.json`                                   |
 | control-plane | a `main` commit whose `checks` run passed                                          | `controlPlane` in `release-pins.json`                          |
 | infra         | a `main` commit whose `checks` run passed                                          | `infra` in `release-pins.json`                                 |
-| dashboard     | GitHub release `vX.Y.Z` with tarballs                                              | `packages/dashboard-site/package.json` in tumpel/control-plane |
+| dashboard     | a `main` commit whose `checks` run passed                                          | `dashboard` in `release-pins.json`                             |
 | guest images  | a tag `images-vX.Y.Z` on tumpel/deploy                                             | `images.json` in the release bucket                            |
 
 Protocol, supervisor and cli run `release.yml` on every push to `main` that changes a shipped file. It publishes the GitHub pre-release `vX.Y.Z-rc.N`. The conventional commits since the latest stable tag pick `X.Y.Z`, and `N` counts the commits since that tag. A published release is never overwritten. A person runs `promote.yml` with one RC tag to publish the stable `vX.Y.Z`. Promote checks out the RC's commit, builds it again, tags it and publishes the release as Latest. It also publishes crates: `tumpel-api` from protocol, `tumpel-channel`, `tumpel-guest` and `tumpel-supervisor` from supervisor, and `tumpel` from cli.
 
 Control-plane and infra have no release workflow. Their `checks.yml` runs on every push to `main`, and assemble-rc pins the newest commit that passed. A pull request on tumpel/deploy can also set either pin by hand.
 
-The dashboard releases when a person pushes a tag `vX.Y.Z` that matches the version in every `packages/*/package.json`. tumpel/control-plane installs one dashboard release by URL. A new dashboard ships when a control-plane commit moves that URL and tumpel/deploy pins that commit.
+The control plane sends `component-released` when the `checks` run of a tumpel/dashboard push to `main` finishes, and assemble-rc moves `dashboard` to that commit. The code deploy builds the pinned commit and serves its `dist` from the dashboard Worker. The `@tumpel/dashboard` dependency in tumpel/control-plane no longer decides what dev serves.
 
 ## The tumpel-api crate
 
@@ -54,7 +54,7 @@ GitHub Actions starts `assemble-rc` on a `component-released` repository dispatc
 The default path picks the newest version of every key in `release-pins.json`:
 
 - `supervisor` and `cli`: the newest release tagged `vX.Y.Z` or `vX.Y.Z-rc.N`, in semver order. It skips drafts and every other tag, such as `-main.N`.
-- `controlPlane` and `infra`: the head commit of the newest successful `checks` run on a push to `main`, among the last 50 successful push runs.
+- `controlPlane`, `dashboard` and `infra`: the head commit of the newest successful `checks` run on a push to `main`, among the last 50 successful push runs.
 
 The run fails when:
 
@@ -119,7 +119,7 @@ A supervisor reads `/v1/releases/current` at each Welcome, on each ReleasePublis
 
 Each pin moves to newer versions only.
 
-- Control plane or infra: a pull request sets `controlPlane` or `infra` back to the earlier commit, and Workers Builds deploys it on merge. Revert the change on that repository's `main` as well, because the next assemble-rc pins the newest passing commit again.
+- Control plane or infra: a pull request sets `controlPlane`, `dashboard` or `infra` back to the earlier commit, and Workers Builds deploys it on merge. Revert the change on that repository's `main` as well, because the next assemble-rc pins the newest passing commit again.
 - Supervisor: `release.yml` never writes `rollback: true`, so hosts refuse an older pinned supervisor. Ship the fix as a new RC.
 - `current.json`: `release.yml` on an older tag fails. A newer tag whose pins name the older versions replaces it.
 - Guest images: only a new tag `images-vX.Y.Z` replaces `images.json`.
@@ -136,7 +136,7 @@ To move one component, a pull request edits its pin in `release-pins.json`. A co
 
 ## Known gaps
 
-1. The dashboard sits outside `release-pins.json`. A dashboard release sends no `component-released`, and it reaches dev only through a control-plane commit that moves its URL.
+1. Candidate evidence still freezes the dashboard tarball that tumpel/control-plane installs, not the `dashboard` pin.
 2. To deploy a protocol update to `dev`, update the protocol tarball URLs in the control-plane repository and deploy that commit.
 3. `dev` is the only stage.
 4. The default path writes `current.json` while Workers Builds deploys the Workers, in no fixed order. Strict ordering requires candidate client evidence and its trusted readiness producer.
