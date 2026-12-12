@@ -43,7 +43,10 @@ export const hookCommand = (command, usage) => {
 };
 
 const fail = (message) => {
-  writeSync(2, `Pi end-of-turn hook failed: ${message}\nFix the command in ${HOOK_VARIABLE}, then send the turn again.\n`);
+  writeSync(
+    2,
+    `Pi end-of-turn hook failed: ${message}\nFix the command in ${HOOK_VARIABLE}, then send the turn again.\n`,
+  );
   process.exit(1);
 };
 

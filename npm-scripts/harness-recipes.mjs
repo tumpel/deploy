@@ -52,8 +52,7 @@ const catalogRecipe = (name, arch) => {
     throw new Error(`the guest has no turn protocol for ${entry.harness} yet; build ${layerHarnesses().join(" or ")}`);
   const run = HARNESS_RUNS[entry.harness];
   const root = rootOf(entry.harness, entry.harnessVersion);
-  const flags =
-    entry.harness === "PiDev" ? [...run.flags, "--extension", `${root}/${PI_TURN_HOOK}`] : run.flags;
+  const flags = entry.harness === "PiDev" ? [...run.flags, "--extension", `${root}/${PI_TURN_HOOK}`] : run.flags;
   const harness = GuestHarnessSchema.parse({
     harness: entry.harness,
     harnessVersion: entry.harnessVersion,
