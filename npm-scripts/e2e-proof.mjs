@@ -6,7 +6,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { CompactTranscriptPageSchema, WhoamiWithEndpointSchema } from "@tumpel/schemas";
 import { CLONE_SECONDS } from "./guest-image-settings.mjs";
-import { INLINE_CAP, loadCredential, proofTenantApply, proofTenantPlan } from "./proof-tenant.mjs";
+import { INLINE_CAP, loadCredential, proofTenantApply, proofTenantFile, proofTenantPlan } from "./proof-tenant.mjs";
 
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 const STAGE = process.env.TUMPEL_STAGE ?? "dev";
@@ -14,10 +14,13 @@ const HOST = process.env.TUMPEL_PROOF_HOST;
 const HOST_NETWORK_TARGETS = (process.env.TUMPEL_PROOF_HOST_NETWORK_TARGETS ?? "").split(/\s+/).filter(Boolean);
 const ENDPOINT = process.env.TUMPEL_PROOF_ENDPOINT;
 const ISSUER = process.env.TUMPEL_PROOF_ISSUER;
+const PROOF_MODEL_HOST = process.env.TUMPEL_PROOF_MODEL_HOST;
 const TENANT = process.env.TUMPEL_PROOF_TENANT ?? "Tumpel proof";
 const REPOSITORY = process.env.TUMPEL_PROOF_REPOSITORY ?? "https://github.com/mvhenten/drawio-headless.git";
 const MODEL = process.env.TUMPEL_PROOF_MODEL ?? "claude-haiku-4-5";
 const PROBE_MODEL = process.env.TUMPEL_PROOF_PROBE_MODEL ?? "claude-sonnet-4-5";
+const VIBE_MODEL = "mistral-medium-3.5";
+const VIBE_VERSION = "3.2.0";
 const PREBUILD_REPOSITORY = process.env.TUMPEL_PROOF_PREBUILD_REPO;
 const TRIGGER_REPOSITORY = process.env.TUMPEL_PROOF_TRIGGER_REPO ?? "https://github.com/tumpel/deploy.git";
 const CALLER_WORKFLOW = ".github/workflows/tumpel-prebuild.yml";
@@ -50,6 +53,9 @@ if (HOST_NETWORK_TARGETS.some((target) => !/^[0-9.]+:\d+$/.test(target))) {
 }
 if (!ENDPOINT) die("TUMPEL_PROOF_ENDPOINT is unset; run this through npm run proof:e2e, which sets it from the stage");
 if (!ISSUER) die("TUMPEL_PROOF_ISSUER is unset; run this through npm run proof:e2e, which sets it from the stage");
+if (!PROOF_MODEL_HOST) {
+  die("TUMPEL_PROOF_MODEL_HOST is unset; run this through npm run proof:e2e, which sets it from the stage");
+}
 if (!CLI) die("TUMPEL_PROOF_CLI is unset; run this through npm run proof:e2e, which downloads the release CLI");
 if (!SUPERVISOR)
   die("TUMPEL_PROOF_SUPERVISOR is unset; run this through npm run proof:e2e, which downloads the release supervisor");
@@ -140,24 +146,13 @@ const follow = async (turnId) => {
   return { ...read, lines: read.out.split("\n").filter(Boolean) };
 };
 
-const runTurn = async ({ sessionId, personaId, prompt, model = MODEL }) => {
+const runTurn = async ({ sessionId, personaId, prompt, model = MODEL, start = "session" }) => {
   const t0 = Date.now();
   const started = await collect(
     CLI,
     sessionId
       ? ["turn", "send", sessionId, "--prompt", prompt]
-      : [
-          "session",
-          "start",
-          "--repository",
-          REPOSITORY,
-          "--model",
-          model,
-          "--persona-id",
-          personaId,
-          "--prompt",
-          prompt,
-        ],
+      : [start, "start", "--repository", REPOSITORY, "--model", model, "--persona-id", personaId, "--prompt", prompt],
     cliEnv(),
   );
   const idsMs = Date.now() - t0;
@@ -415,20 +410,28 @@ const steps = [
     name: "Configure",
     gate: true,
     run: async () => {
-      const apply = proofTenantApply(credential, die);
+      const file = proofTenantFile(STAGE, PROOF_MODEL_HOST);
+      const apply = proofTenantApply(file, credential, die);
       const t0 = Date.now();
       tumpel(apply.args, apply.env);
       const applyMs = Date.now() - t0;
       const personas = tumpelJson(["persona", "list"]);
       const proof = personas.find((persona) => persona.name === "proof");
       const refused = personas.find((persona) => persona.name === "refused");
-      if (!proof || !refused) fail("apply left no persona proof or refused");
+      const vibe = personas.find((persona) => persona.name === "vibe");
+      const vibeRefused = personas.find((persona) => persona.name === "vibe-refused");
+      if (!proof || !refused || !vibe || !vibeRefused)
+        fail("apply left no persona proof, refused, vibe or vibe-refused");
       const large = proof.files.find((entry) => entry.path === ".claude/CLAUDE.md");
       if (!large || large.sizeBytes <= INLINE_CAP) fail(".claude/CLAUDE.md did not land above the inline cap");
-      const plan = proofTenantPlan(credential);
+      const plan = proofTenantPlan(file, credential);
       if (!tumpel(plan.args, plan.env).includes("no changes")) fail("plan after apply still lists changes");
       state.personaId = proof.personaId;
       state.refusedPersonaId = refused.personaId;
+      state.vibePersonaId = vibe.personaId;
+      state.vibeRefusedPersonaId = vibeRefused.personaId;
+      state.proofModelKey = apply.proofModelKey;
+      state.refusedKey = apply.refusedKey;
       return `SubscriptionToken credential, CLAUDE.md ${large.sizeBytes} B uploaded, apply ${applyMs} ms`;
     },
   },
@@ -577,45 +580,102 @@ const steps = [
   },
   {
     id: 10,
-    name: "Secrecy",
-    needs: [4],
+    name: "Vibe",
+    needs: [3],
     run: async () => {
-      const runtime = hostRuntime();
-      const disk = ssh(
-        `read -r P; grep -rlaF -f <(printf '%s\\n' "$P") ${STATE_DIR} ${runtime.dataDir} 2>/dev/null | wc -l; journalctl --user -u tumpel-supervisor --no-pager | grep -cF -f <(printf '%s\\n' "$P") || true`,
-        `${credential.token}\n`,
-      )
-        .trim()
-        .split("\n")
-        .map(Number);
-      let transcriptHits = 0;
-      let turns = 0;
-      for (const session of tumpelJson(["session", "list"])) {
-        for (const turn of tumpelJson(["turn", "list", session.sessionId])) {
-          turns += 1;
-          if (tumpel(["transcript", "read", turn.turnId, "--limit", "1000"]).includes(credential.token))
-            transcriptHits += 1;
-        }
+      const versions = tumpelJson(["harness", "list"])
+        .filter((entry) => entry.harness === "MistralAgent")
+        .map((entry) => entry.harnessVersion);
+      if (!versions.includes(VIBE_VERSION)) {
+        fail(`tumpel harness list lists Mistral Vibe ${versions.join(", ") || "in no version"}, not ${VIBE_VERSION}`);
       }
-      const expectedVariable = "CLAUDE_CODE_OAUTH_TOKEN";
-      const handovers = tumpelJson(["session", "handovers", state.first.sessionId]);
-      if (handovers.length === 0 || handovers.some((handover) => !handover.variableNames.includes(expectedVariable))) {
-        fail(
-          `the handovers of session ${state.first.sessionId} do not all name ${expectedVariable}: ${JSON.stringify(handovers)}`,
-        );
+      const key = createHash("sha256").update(state.proofModelKey).digest("hex").slice(0, 12);
+      const prompt = `Reply with the marker ${MARKER}.`;
+      const first = await runTurn({ personaId: state.vibePersonaId, model: VIBE_MODEL, start: "vibe", prompt });
+      completed(first, "the first Vibe turn");
+      const session = tumpelJson(["session", "get", first.sessionId]);
+      if (session.harness !== "MistralAgent" || session.harnessVersion !== VIBE_VERSION) {
+        fail(`the Vibe session runs ${session.harness} ${session.harnessVersion}, not MistralAgent ${VIBE_VERSION}`);
       }
-      if (JSON.stringify(handovers).includes(credential.token)) fail("a handover lists the credential value");
-      const [files, journal] = disk;
-      if (files + journal + transcriptHits > 0) {
-        fail(
-          `the credential appears in ${files} host files, ${journal} journal lines and ${transcriptHits} transcripts`,
-        );
+      const firstReply = `first=[${prompt}] last=[${prompt}] key=[${key}]`;
+      if (!first.lines.some((line) => line.includes(firstReply))) {
+        fail(`the first Vibe turn did not stream the proof model reply ${firstReply}`);
       }
-      return `0 copies in host state, data dir and journal, 0 in ${turns} transcripts; ${handovers.length} handovers of the first session name ${expectedVariable} and no value`;
+      const followUp = "Reply with the first prompt of this session.";
+      const second = await runTurn({ sessionId: first.sessionId, prompt: followUp });
+      completed(second, "the second Vibe turn");
+      const secondReply = `first=[${prompt}] last=[${followUp}] key=[${key}]`;
+      if (!second.lines.some((line) => line.includes(secondReply))) {
+        fail(`the second Vibe turn did not stream ${secondReply}, so the first turn's history did not reach the model`);
+      }
+      const refused = await runTurn({
+        personaId: state.vibeRefusedPersonaId,
+        model: VIBE_MODEL,
+        start: "vibe",
+        prompt: "Reply with the word ok.",
+      });
+      if (refused.turn.state !== "Failed")
+        fail(`the Vibe turn on the refused key reads ${refused.turn.state}, not Failed`);
+      const failure = tumpelJson(["turn", "failure", refused.turnId]);
+      if (failure.reason !== "HarnessExited") {
+        fail(`the Vibe turn on the refused key failed ${failure.reason}: ${failure.detail.slice(0, 300)}`);
+      }
+      state.vibe = first;
+      return `Mistral Vibe ${VIBE_VERSION} listed and run, reply carries key digest ${key}, second turn quotes the first prompt, refused key Failed HarnessExited`;
     },
   },
   {
     id: 11,
+    name: "Secrecy",
+    needs: [4, 10],
+    run: async () => {
+      const runtime = hostRuntime();
+      const values = {
+        "the Claude Code credential": credential.token,
+        "the proof model key": state.proofModelKey,
+        "the refused key": state.refusedKey,
+      };
+      const leaks = [];
+      for (const [name, value] of Object.entries(values)) {
+        const [files, journal] = ssh(
+          `read -r P; grep -rlaF -f <(printf '%s\\n' "$P") ${STATE_DIR} ${runtime.dataDir} 2>/dev/null | wc -l; journalctl --user -u tumpel-supervisor --no-pager | grep -cF -f <(printf '%s\\n' "$P") || true`,
+          `${value}\n`,
+        )
+          .trim()
+          .split("\n")
+          .map(Number);
+        if (files + journal > 0) leaks.push(`${name} in ${files} host files and ${journal} journal lines`);
+      }
+      let turns = 0;
+      for (const session of tumpelJson(["session", "list"])) {
+        for (const turn of tumpelJson(["turn", "list", session.sessionId])) {
+          turns += 1;
+          const transcript = tumpel(["transcript", "read", turn.turnId, "--limit", "1000"]);
+          for (const [name, value] of Object.entries(values)) {
+            if (transcript.includes(value)) leaks.push(`${name} in the transcript of turn ${turn.turnId}`);
+          }
+        }
+      }
+      const expected = [
+        [state.first.sessionId, "CLAUDE_CODE_OAUTH_TOKEN"],
+        [state.vibe.sessionId, "MISTRAL_API_KEY"],
+      ];
+      for (const [sessionId, variable] of expected) {
+        const handovers = tumpelJson(["session", "handovers", sessionId]);
+        if (handovers.length === 0 || handovers.some((handover) => !handover.variableNames.includes(variable))) {
+          fail(`the handovers of session ${sessionId} do not all name ${variable}: ${JSON.stringify(handovers)}`);
+        }
+        const listed = JSON.stringify(handovers);
+        for (const [name, value] of Object.entries(values)) {
+          if (listed.includes(value)) leaks.push(`${name} in a handover of session ${sessionId}`);
+        }
+      }
+      if (leaks.length > 0) fail(`a secret value leaked: ${leaks.join("; ")}`);
+      return `0 copies of the credential, the proof model key or the refused key in host state, data dir and journal, 0 in ${turns} transcripts; the handovers of the first session name CLAUDE_CODE_OAUTH_TOKEN and of the Vibe session MISTRAL_API_KEY, with no value`;
+    },
+  },
+  {
+    id: 12,
     name: "Refused credential",
     needs: [3],
     run: async () => {
@@ -631,7 +691,7 @@ const steps = [
     },
   },
   {
-    id: 12,
+    id: 13,
     name: "Connector",
     needs: [2],
     run: async () => {
@@ -755,9 +815,9 @@ const steps = [
     },
   },
   {
-    id: 13,
+    id: 14,
     name: "Connector session",
-    needs: [3, 12],
+    needs: [3, 13],
     run: async () => {
       const client = state.connector;
       const t0 = Date.now();
@@ -794,9 +854,9 @@ const steps = [
     },
   },
   {
-    id: 14,
+    id: 15,
     name: "Goal turn",
-    needs: [7, 12],
+    needs: [7, 13],
     run: async () => {
       const client = state.connector;
       const sessionId = state.first.sessionId;
@@ -819,7 +879,7 @@ const steps = [
     },
   },
   {
-    id: 15,
+    id: 16,
     name: "Issuer",
     needs: [3],
     run: async () => {
@@ -840,7 +900,7 @@ const steps = [
     },
   },
   {
-    id: 16,
+    id: 17,
     name: "Prebuild refused",
     needs: [3],
     run: async () => {
@@ -869,7 +929,7 @@ const steps = [
     },
   },
   {
-    id: 17,
+    id: 18,
     name: "Prebuild GitHub Actions",
     needs: [3],
     skip: () =>
@@ -905,7 +965,7 @@ const steps = [
     },
   },
   {
-    id: 18,
+    id: 19,
     name: "Revoke",
     needs: [2],
     run: async () => {
@@ -931,7 +991,7 @@ const steps = [
     },
   },
   {
-    id: 19,
+    id: 20,
     name: "Foreman",
     needs: [3],
     run: async () => {
@@ -1025,7 +1085,7 @@ const steps = [
     },
   },
   {
-    id: 20,
+    id: 21,
     name: "Trigger",
     needs: [3],
     run: async () => {
