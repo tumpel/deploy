@@ -163,8 +163,7 @@ export default function (pi) {
       costUsd: usage.cost,
     });
     const result = await runHook(command, report);
-    if (result.code === 0 && result.signal === null && !result.timedOut && !result.truncated && !result.error)
-      return;
+    if (result.code === 0 && result.signal === null && !result.timedOut && !result.truncated && !result.error) return;
     const reason = result.error
       ? `the command could not run: ${result.error.message}`
       : result.truncated

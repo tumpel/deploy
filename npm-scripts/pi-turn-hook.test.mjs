@@ -147,8 +147,7 @@ test("the packaged Pi hook receives complete usage before agent_settled", async 
   const run = startPi(home, env);
   t.after(() => run.child.kill("SIGKILL"));
   const first = await Promise.race([run.settled, run.closed]);
-  if (first.type !== "agent_settled")
-    assert.fail(`Pi exited before agent_settled: ${JSON.stringify(first)}`);
+  if (first.type !== "agent_settled") assert.fail(`Pi exited before agent_settled: ${JSON.stringify(first)}`);
   assert.deepEqual(JSON.parse(readFileSync(reportPath, "utf8")), {
     stdin: { inputTokens: 11, outputTokens: 7, cacheReadTokens: 13, cacheWriteTokens: 5, costUsd: 36 },
     environment: { inputTokens: 11, outputTokens: 7, cacheReadTokens: 13, cacheWriteTokens: 5, costUsd: 36 },
@@ -167,7 +166,10 @@ test("a failed packaged Pi hook prevents agent_settled", async (t) => {
   const result = await run.closed;
   assert.equal(result.code, 1);
   assert.equal(result.signal, null);
-  assert.equal(result.records.some((record) => record.type === "agent_settled"), false);
+  assert.equal(
+    result.records.some((record) => record.type === "agent_settled"),
+    false,
+  );
   assert.match(result.stderr, /the command exited with status 7/);
 });
 
@@ -178,6 +180,9 @@ test("a signal-terminated packaged Pi hook is not a zero exit", async (t) => {
   const result = await run.closed;
   assert.equal(result.code, 1);
   assert.equal(result.signal, null);
-  assert.equal(result.records.some((record) => record.type === "agent_settled"), false);
+  assert.equal(
+    result.records.some((record) => record.type === "agent_settled"),
+    false,
+  );
   assert.match(result.stderr, /the command was terminated by SIGTERM/);
 });
