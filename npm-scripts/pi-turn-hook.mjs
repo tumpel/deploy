@@ -5,7 +5,6 @@ const HOOK_VARIABLE = "TUMPEL_END_OF_TURN_HOOK";
 const USAGE_VARIABLE = "TUMPEL_TURN_USAGE";
 const HOOK_TIMEOUT_MS = 30_000;
 const HOOK_MAX_BUFFER = 64 * 1024;
-const TERMINATION_TIMEOUT_MS = 5_000;
 
 const emptyUsage = () => ({ input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0 });
 
@@ -40,31 +39,6 @@ const killGroup = (pid) => {
   }
 };
 
-const confirmGroupExit = (pid) => {
-  if (pid === undefined) return Promise.resolve();
-  return new Promise((resolve, reject) => {
-    const deadline = Date.now() + TERMINATION_TIMEOUT_MS;
-    const check = () => {
-      try {
-        process.kill(-pid, 0);
-      } catch (error) {
-        if (error.code === "ESRCH") {
-          resolve();
-          return;
-        }
-        reject(error);
-        return;
-      }
-      if (Date.now() >= deadline) {
-        reject(new Error(`process group ${pid} did not terminate`));
-        return;
-      }
-      setTimeout(check, 10);
-    };
-    check();
-  });
-};
-
 const runHook = (command, report) =>
   new Promise((resolve) => {
     const child = spawn("/bin/sh", ["-c", command], {
@@ -78,12 +52,40 @@ const runHook = (command, report) =>
     let truncated = false;
     let timedOut = false;
     let failure;
+    let code = null;
+    let signal = null;
+    let settled = false;
+    let cleaning = false;
+    let deadline;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(deadline);
+      resolve({
+        code,
+        signal,
+        stdout: Buffer.concat(stdout).toString("utf8"),
+        stderr: Buffer.concat(stderr).toString("utf8"),
+        timedOut,
+        truncated,
+        error: failure,
+      });
+    };
     const stop = () => {
       try {
         killGroup(child.pid);
       } catch (error) {
         failure ??= error;
       }
+    };
+    const cleanup = () => {
+      if (cleaning) return;
+      cleaning = true;
+      stop();
+      child.stdin.destroy();
+      child.stdout.destroy();
+      child.stderr.destroy();
+      finish();
     };
     const append = (parts, chunk) => {
       const remaining = HOOK_MAX_BUFFER - buffered;
@@ -94,12 +96,12 @@ const runHook = (command, report) =>
       }
       if (chunk.length > remaining) {
         truncated = true;
-        stop();
+        cleanup();
       }
     };
     const streamFailure = (error) => {
       failure ??= error;
-      stop();
+      cleanup();
     };
     child.stdout.on("data", (chunk) => append(stdout, chunk));
     child.stderr.on("data", (chunk) => append(stderr, chunk));
@@ -111,30 +113,22 @@ const runHook = (command, report) =>
     });
     child.on("error", (error) => {
       failure ??= error;
+      cleanup();
     });
-    const deadline = setTimeout(() => {
+    deadline = setTimeout(() => {
       timedOut = true;
-      stop();
+      cleanup();
     }, HOOK_TIMEOUT_MS);
-    child.once("close", async (code, signal) => {
+    child.once("close", (exitCode, exitSignal) => {
+      code = exitCode;
+      signal = exitSignal;
+      if (timedOut || settled) return;
       clearTimeout(deadline);
-      if (code !== 0 || signal !== null || timedOut || truncated || failure) {
-        stop();
-        try {
-          await confirmGroupExit(child.pid);
-        } catch (error) {
-          failure ??= error;
-        }
+      if (code !== 0 || signal !== null || truncated || failure) {
+        cleanup();
+        return;
       }
-      resolve({
-        code,
-        signal,
-        stdout: Buffer.concat(stdout).toString("utf8"),
-        stderr: Buffer.concat(stderr).toString("utf8"),
-        timedOut,
-        truncated,
-        error: failure,
-      });
+      finish();
     });
     child.stdin.end(report);
   });

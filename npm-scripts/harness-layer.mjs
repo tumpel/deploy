@@ -96,22 +96,27 @@ export const installPiTurnHook = (tree) => {
   copyFileSync(fileURLToPath(new URL(`./${PI_TURN_HOOK}`, import.meta.url)), join(tree, PI_TURN_HOOK));
 };
 
-const buildLayer = async (name, arch) => {
+export const assembleLayerTree = async (name, arch, work) => {
   const recipe = layerRecipe(name, arch);
-  const mksquashfs = tool("mksquashfs");
-  const work = join(OUT, `.build-${process.pid}`);
   const tree = join(work, "tree");
   mkdirSync(join(tree, "bin"), { recursive: true });
+  if (recipe.install.kind === "NpmNative") {
+    const bin = join(tree, "bin", recipe.install.binary);
+    copyFileSync(installNpmNative(recipe.install, work), bin);
+    chmodSync(bin, 0o755);
+  }
+  if (recipe.install.kind === "Archive" || recipe.install.kind === "Zip")
+    await installArchive(recipe.install, tree, work);
+  if (name === "PiDev") installPiTurnHook(tree);
+  writeFileSync(join(tree, "tumpel-harness.json"), `${JSON.stringify(recipe.harness, null, 2)}\n`);
+  return { recipe, tree };
+};
+
+const buildLayer = async (name, arch) => {
+  const mksquashfs = tool("mksquashfs");
+  const work = join(OUT, `.build-${process.pid}`);
   try {
-    if (recipe.install.kind === "NpmNative") {
-      const bin = join(tree, "bin", recipe.install.binary);
-      copyFileSync(installNpmNative(recipe.install, work), bin);
-      chmodSync(bin, 0o755);
-    }
-    if (recipe.install.kind === "Archive" || recipe.install.kind === "Zip")
-      await installArchive(recipe.install, tree, work);
-    if (name === "PiDev") installPiTurnHook(tree);
-    writeFileSync(join(tree, "tumpel-harness.json"), `${JSON.stringify(recipe.harness, null, 2)}\n`);
+    const { recipe, tree } = await assembleLayerTree(name, arch, work);
     run("chmod", ["-R", "u+rwX,go+rX,go-w", tree]);
     const layer = join(work, "layer.squashfs");
     run(mksquashfs, [tree, layer, ...MKSQUASHFS_FLAGS], { stdio: ["ignore", "ignore", "inherit"] });

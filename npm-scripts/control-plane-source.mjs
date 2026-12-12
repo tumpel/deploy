@@ -21,7 +21,6 @@ const run = (command, args, cwd) => {
 
 const checkout = () => {
   if (existsSync(join(SOURCE, "node_modules"))) return;
-  if (existsSync(SOURCE)) rmSync(SOURCE, { recursive: true, force: true });
   mkdirSync(dirname(SOURCE), { recursive: true });
   const staging = mkdtempSync(`${SOURCE}.partial-`);
   run("git", ["init", "--quiet"], staging);
@@ -31,8 +30,11 @@ const checkout = () => {
   try {
     renameSync(staging, SOURCE);
   } catch (error) {
-    if (!existsSync(join(SOURCE, "node_modules"))) throw error;
-    rmSync(staging, { recursive: true, force: true });
+    if (existsSync(join(SOURCE, "node_modules"))) {
+      rmSync(staging, { recursive: true, force: true });
+      return;
+    }
+    throw error;
   }
 };
 
