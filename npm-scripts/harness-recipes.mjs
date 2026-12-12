@@ -20,9 +20,10 @@ export const MKSQUASHFS_FLAGS = ["-comp", "zstd", "-all-root", "-all-time", "0",
 export const LAYER_ARCHITECTURES = { amd64: "Amd64", arm64: "Arm64" };
 export const PI_TURN_HOOK = "pi-turn-hook.mjs";
 
-const BUILD_SOURCES = ["harness-recipes.mjs", "harness-layer.mjs", PI_TURN_HOOK].map((name) =>
+const BUILD_SOURCES = ["harness-recipes.mjs", "harness-layer.mjs"].map((name) =>
   readFileSync(new URL(`./${name}`, import.meta.url), "utf8"),
 );
+const PI_TURN_HOOK_SOURCE = readFileSync(new URL(`./${PI_TURN_HOOK}`, import.meta.url), "utf8");
 
 export const layerHarnesses = () => [
   "Shell",
@@ -122,10 +123,11 @@ export const extractArchive = (archive, bin, install) => {
 export const layerRecipe = (name, arch) => {
   if (!LAYER_ARCHITECTURES[arch]) throw new Error(`no architecture ${arch}; pass amd64 or arm64`);
   const recipe = name === "Shell" ? shellRecipe() : catalogRecipe(name, arch);
-  const recipeDigest = createHash("sha256")
+  const digest = createHash("sha256")
     .update(JSON.stringify({ arch, harness: recipe.harness, install: recipe.install, flags: MKSQUASHFS_FLAGS }))
-    .update(BUILD_SOURCES.join("\n"))
-    .digest("hex");
+    .update(BUILD_SOURCES.join("\n"));
+  if (name === "PiDev") digest.update(PI_TURN_HOOK_SOURCE);
+  const recipeDigest = digest.digest("hex");
   return {
     ...recipe,
     arch,

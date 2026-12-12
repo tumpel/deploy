@@ -80,7 +80,7 @@ export const installNpmNative = (install, work) => {
   return installed;
 };
 
-const installArchive = async (install, tree, work) => {
+export const installArchive = async (install, tree, work) => {
   const response = await fetch(install.url);
   if (!response.ok)
     die(`downloading ${install.url} answered ${response.status}; check the install recipe in harness-catalog.ts`);
@@ -90,6 +90,10 @@ const installArchive = async (install, tree, work) => {
   if (actual !== install.digest)
     die(`${install.url} has digest ${actual}, harness-catalog.ts pins ${install.digest}; refusing a changed artifact`);
   extractArchive(archive, join(tree, "bin"), install);
+};
+
+export const installPiTurnHook = (tree) => {
+  copyFileSync(fileURLToPath(new URL(`./${PI_TURN_HOOK}`, import.meta.url)), join(tree, PI_TURN_HOOK));
 };
 
 const buildLayer = async (name, arch) => {
@@ -106,8 +110,7 @@ const buildLayer = async (name, arch) => {
     }
     if (recipe.install.kind === "Archive" || recipe.install.kind === "Zip")
       await installArchive(recipe.install, tree, work);
-    if (name === "PiDev")
-      copyFileSync(fileURLToPath(new URL(`./${PI_TURN_HOOK}`, import.meta.url)), join(tree, PI_TURN_HOOK));
+    if (name === "PiDev") installPiTurnHook(tree);
     writeFileSync(join(tree, "tumpel-harness.json"), `${JSON.stringify(recipe.harness, null, 2)}\n`);
     run("chmod", ["-R", "u+rwX,go+rX,go-w", tree]);
     const layer = join(work, "layer.squashfs");

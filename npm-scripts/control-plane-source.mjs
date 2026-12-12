@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -21,15 +21,19 @@ const run = (command, args, cwd) => {
 
 const checkout = () => {
   if (existsSync(join(SOURCE, "node_modules"))) return;
-  const staging = `${SOURCE}.partial`;
-  rmSync(staging, { recursive: true, force: true });
-  mkdirSync(staging, { recursive: true });
+  if (existsSync(SOURCE)) rmSync(SOURCE, { recursive: true, force: true });
+  mkdirSync(dirname(SOURCE), { recursive: true });
+  const staging = mkdtempSync(`${SOURCE}.partial-`);
   run("git", ["init", "--quiet"], staging);
   run("git", ["fetch", "--quiet", "--depth", "1", REPOSITORY, pin], staging);
   run("git", ["checkout", "--quiet", "FETCH_HEAD"], staging);
   run("npm", ["ci", "--ignore-scripts", "--no-audit", "--no-fund"], staging);
-  rmSync(SOURCE, { recursive: true, force: true });
-  renameSync(staging, SOURCE);
+  try {
+    renameSync(staging, SOURCE);
+  } catch (error) {
+    if (!existsSync(join(SOURCE, "node_modules"))) throw error;
+    rmSync(staging, { recursive: true, force: true });
+  }
 };
 
 checkout();

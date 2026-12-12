@@ -1,13 +1,15 @@
+import { spawn } from "node:child_process";
 import { writeSync } from "node:fs";
 
 const HOOK_VARIABLE = "TUMPEL_END_OF_TURN_HOOK";
 const USAGE_VARIABLE = "TUMPEL_TURN_USAGE";
 const HOOK_TIMEOUT_MS = 30_000;
 const HOOK_MAX_BUFFER = 64 * 1024;
+const TERMINATION_TIMEOUT_MS = 5_000;
 
 const emptyUsage = () => ({ input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0 });
 
-export const createTurnUsage = () => {
+const createTurnUsage = () => {
   let usage = emptyUsage();
   return {
     add(message) {
@@ -29,18 +31,113 @@ export const createTurnUsage = () => {
   };
 };
 
-const quoted = (value) => `'${value.replaceAll("'", `'"'"'`)}'`;
-
-export const hookCommand = (command, usage) => {
-  const report = JSON.stringify({
-    inputTokens: usage.input,
-    outputTokens: usage.output,
-    cacheReadTokens: usage.cacheRead,
-    cacheWriteTokens: usage.cacheWrite,
-    costUsd: usage.cost,
-  });
-  return `export ${USAGE_VARIABLE}=${quoted(report)}; printf '%s' "$${USAGE_VARIABLE}" | ${command}`;
+const killGroup = (pid) => {
+  if (pid === undefined) return;
+  try {
+    process.kill(-pid, "SIGKILL");
+  } catch (error) {
+    if (error.code !== "ESRCH") throw error;
+  }
 };
+
+const confirmGroupExit = (pid) => {
+  if (pid === undefined) return Promise.resolve();
+  return new Promise((resolve, reject) => {
+    const deadline = Date.now() + TERMINATION_TIMEOUT_MS;
+    const check = () => {
+      try {
+        process.kill(-pid, 0);
+      } catch (error) {
+        if (error.code === "ESRCH") {
+          resolve();
+          return;
+        }
+        reject(error);
+        return;
+      }
+      if (Date.now() >= deadline) {
+        reject(new Error(`process group ${pid} did not terminate`));
+        return;
+      }
+      setTimeout(check, 10);
+    };
+    check();
+  });
+};
+
+const runHook = (command, report) =>
+  new Promise((resolve) => {
+    const child = spawn("/bin/sh", ["-c", command], {
+      detached: true,
+      env: { ...process.env, [USAGE_VARIABLE]: report },
+      stdio: ["pipe", "pipe", "pipe"],
+    });
+    const stdout = [];
+    const stderr = [];
+    let buffered = 0;
+    let truncated = false;
+    let timedOut = false;
+    let failure;
+    const stop = () => {
+      try {
+        killGroup(child.pid);
+      } catch (error) {
+        failure ??= error;
+      }
+    };
+    const append = (parts, chunk) => {
+      const remaining = HOOK_MAX_BUFFER - buffered;
+      if (remaining > 0) {
+        const kept = chunk.subarray(0, remaining);
+        parts.push(kept);
+        buffered += kept.length;
+      }
+      if (chunk.length > remaining) {
+        truncated = true;
+        stop();
+      }
+    };
+    const streamFailure = (error) => {
+      failure ??= error;
+      stop();
+    };
+    child.stdout.on("data", (chunk) => append(stdout, chunk));
+    child.stderr.on("data", (chunk) => append(stderr, chunk));
+    child.stdout.on("error", streamFailure);
+    child.stderr.on("error", streamFailure);
+    child.stdin.on("error", (error) => {
+      if (error.code === "EPIPE") return;
+      streamFailure(error);
+    });
+    child.on("error", (error) => {
+      failure ??= error;
+    });
+    const deadline = setTimeout(() => {
+      timedOut = true;
+      stop();
+    }, HOOK_TIMEOUT_MS);
+    child.once("close", async (code, signal) => {
+      clearTimeout(deadline);
+      if (code !== 0 || signal !== null || timedOut || truncated || failure) {
+        stop();
+        try {
+          await confirmGroupExit(child.pid);
+        } catch (error) {
+          failure ??= error;
+        }
+      }
+      resolve({
+        code,
+        signal,
+        stdout: Buffer.concat(stdout).toString("utf8"),
+        stderr: Buffer.concat(stderr).toString("utf8"),
+        timedOut,
+        truncated,
+        error: failure,
+      });
+    });
+    child.stdin.end(report);
+  });
 
 const fail = (message) => {
   writeSync(
@@ -58,20 +155,24 @@ export default function (pi) {
     const usage = turn.take();
     const command = process.env[HOOK_VARIABLE];
     if (command === undefined || command.trim() === "") return;
-    const result = await pi
-      .exec("/bin/sh", ["-c", hookCommand(command, usage)], {
-        timeout: HOOK_TIMEOUT_MS,
-        maxBuffer: HOOK_MAX_BUFFER,
-      })
-      .catch((error) => {
-        fail(`the command could not run: ${error instanceof Error ? error.message : String(error)}`);
-      });
-    if (result.code === 0 && !result.killed && !result.truncated) return;
-    const reason = result.truncated
-      ? "the command produced more than 64 KiB of output"
-      : result.killed
-        ? "the command did not finish within 30 seconds"
-        : `the command exited with status ${result.code}`;
+    const report = JSON.stringify({
+      inputTokens: usage.input,
+      outputTokens: usage.output,
+      cacheReadTokens: usage.cacheRead,
+      cacheWriteTokens: usage.cacheWrite,
+      costUsd: usage.cost,
+    });
+    const result = await runHook(command, report);
+    if (result.code === 0 && result.signal === null && !result.timedOut && !result.truncated && !result.error) return;
+    const reason = result.error
+      ? `the command could not run: ${result.error.message}`
+      : result.truncated
+        ? "the command produced more than 64 KiB of output"
+        : result.timedOut
+          ? "the command did not finish within 30 seconds"
+          : result.signal
+            ? `the command was terminated by ${result.signal}`
+            : `the command exited with status ${result.code}`;
     const output = (result.stderr.trim() || result.stdout.trim()).slice(-4096);
     fail(`${reason}${output ? `: ${output}` : ""}`);
   });

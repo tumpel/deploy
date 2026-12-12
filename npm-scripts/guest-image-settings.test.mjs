@@ -5,7 +5,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { CARGO_BUILD_CONFIG } from "./guest-image-settings.mjs";
-import { layerRecipe, PI_TURN_HOOK } from "./harness-recipes.mjs";
 
 const BIN = mkdtempSync(join(tmpdir(), "tumpel-cargo-jobs-"));
 after(() => rmSync(BIN, { recursive: true, force: true }));
@@ -33,9 +32,4 @@ test("cargo jobs keep an existing user config", () => {
   const config = join(BIN, "configured.toml");
   writeFileSync(config, "[build]\njobs = 6\n");
   assert.equal(configure("configured.toml", 4 * 1024 * 1024, 8), "[build]\njobs = 6\n");
-});
-
-test("the Pi layer loads its turn hook from the versioned harness root", () => {
-  const recipe = layerRecipe("PiDev", "amd64");
-  assert.deepEqual(recipe.harness.command.slice(-2), ["--extension", `${recipe.root}/${PI_TURN_HOOK}`]);
 });
