@@ -234,5 +234,8 @@ test("a timed-out packaged Pi hook kills its child and prevents agent_settled", 
   assert.match(result.stderr, /the command did not finish within 30 seconds/);
   const child = Number(readFileSync(pidPath, "utf8"));
   assert.equal(Number.isInteger(child) && child > 0, true);
-  assert.throws(() => process.kill(child, 0), (error) => error.code === "ESRCH");
+  assert.throws(
+    () => process.kill(child, 0),
+    (error) => error.code === "ESRCH",
+  );
 });
