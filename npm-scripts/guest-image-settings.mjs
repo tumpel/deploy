@@ -46,6 +46,23 @@ export const CLAUDE_FLAGS = [
   JSON.stringify({ permissions: { deny: ["Agent", "Monitor"] } }),
 ];
 export const NODE_ARCH = { amd64: "x64", arm64: "arm64" };
+export const UV_VERSION = "0.13.8";
+const UV_PINS = {
+  amd64: {
+    target: "x86_64-unknown-linux-gnu",
+    digest: "5acfd9177cfecf0bf87578f059728215ccc884388988f55f7a65041b57387d91",
+  },
+  arm64: {
+    target: "aarch64-unknown-linux-gnu",
+    digest: "74f2f5c6024d397481db228db8fc25eed420db192243f88438c118e7e013e585",
+  },
+};
+export const uvArchive = (arch) => ({
+  name: "uv",
+  version: UV_VERSION,
+  url: `https://github.com/astral-sh/uv/releases/download/${UV_VERSION}/uv-${UV_PINS[arch].target}.tar.gz`,
+  digest: UV_PINS[arch].digest,
+});
 
 const codexCredentialVariables = () => [
   ...new Set(
@@ -106,6 +123,20 @@ export const HARNESS_RUNS = {
       { name: "AGY_CLI_FORCE_FILE_TOKEN_STORAGE", value: "true" },
       { name: "AGY_CLI_DISABLE_AUTO_UPDATE", value: "true" },
       { name: "AGY_CLI_NONINTERACTIVE_HEADLESS", value: "true" },
+    ],
+  },
+  MistralAgent: {
+    protocol: "VibeStreaming",
+    binary: "vibe",
+    flags: ["-p", "--output", "streaming", "--auto-approve", "--trust"],
+    fixedVariables: [
+      { name: "VIBE_ENABLE_UPDATE_CHECKS", value: "false" },
+      { name: "VIBE_ENABLE_AUTO_UPDATE", value: "false" },
+      { name: "PYTHON_KEYRING_BACKEND", value: "keyring.backends.fail.Keyring" },
+    ],
+    mountedChecks: [
+      ["vibe", "--version"],
+      ["vibe-app-server", "--help"],
     ],
   },
   Gemini: {

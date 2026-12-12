@@ -9,6 +9,7 @@ import {
   HARNESS_RUNS,
   NODE_ARCH,
   TURN_PROTOCOLS,
+  uvArchive,
   WORKING_DIRECTORY,
 } from "./guest-image-settings.mjs";
 
@@ -64,11 +65,29 @@ const catalogRecipe = (name, arch) => {
     environment: ENVIRONMENT,
     fixedVariables: run.fixedVariables,
   });
-  return { harness, install: installOf(entry, run, arch) };
+  return { harness, install: installOf(entry, run, arch, root) };
 };
 
-const installOf = (entry, run, arch) => {
+const installOf = (entry, run, arch, root) => {
   const recipe = entry.installRecipe;
+  if (recipe.kind === "UvTool") {
+    const wheel = recipe.wheels.find((each) => each.architecture === LAYER_ARCHITECTURES[arch]);
+    if (!wheel)
+      throw new Error(
+        `the install recipe of ${entry.harness} ${entry.harnessVersion} names no wheel for ${LAYER_ARCHITECTURES[arch]}; add one in harness-catalog.ts`,
+      );
+    return {
+      kind: "UvTool",
+      package: recipe.package,
+      version: recipe.packageVersion,
+      python: recipe.python,
+      url: wheel.url,
+      digest: wheel.sha256,
+      uv: uvArchive(arch),
+      root,
+      mountedChecks: run.mountedChecks,
+    };
+  }
   if (recipe.kind === "Npm") {
     return {
       kind: "NpmNative",

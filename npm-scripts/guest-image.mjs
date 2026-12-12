@@ -28,6 +28,8 @@ import {
   PYTHON_VERSION,
   RUST_VERSION,
   UV_PYTHON_DIR,
+  UV_VERSION,
+  uvArchive,
 } from "./guest-image-settings.mjs";
 import { UBUNTU_PACKAGES } from "./guest-packages.mjs";
 import { installNpmNative } from "./harness-layer.mjs";
@@ -54,7 +56,6 @@ const RECALL_VERSION = "0.44.0";
 const RECALL_SOURCE_DIGEST = "54e8b769057938388f074b72086b009ba050fca06869281edf859d51560ef749";
 const RECALL_PLUGIN_DIR = "/opt/tumpel/recall-plugin";
 const FNM_VERSION = "1.39.0";
-const UV_VERSION = "0.13.8";
 const RUSTUP_VERSION = "1.29.3";
 const RUST_CHANNEL_DIGEST = "3051e859570f64a8c5acb9d09e87425db52c7d97287c67e8f6d57d7d34ef9258";
 const PYTHON_BUILD = "20261110";
@@ -72,7 +73,6 @@ const PINS = {
     recall: "63c2e089b8623b1a0e9711c658d60d9a6aa210ebc64d87f68e4a651110533212",
     ltsNode: "5c063e46bab0fbc1c17cc445d7ff129cbdcd0471be6ed83b6ab864f8143bc864",
     fnm: "7807664f39d39fc518da1c35ba0181e4b3267603c4b1dedeb4b5fc6ae440a224",
-    uv: "5acfd9177cfecf0bf87578f059728215ccc884388988f55f7a65041b57387d91",
     rustup: "b1c8cb14e30889e7e2999e6b69e62d9e9b9ffc0f4df8180564d306d9680e6c55",
     python: "ad23d1b73fac26440b0306ae06911031344c49a90ec19716c8362e7fa40cae43",
   },
@@ -86,7 +86,6 @@ const PINS = {
     recall: "a6409e67ca07b8d003f2e0855bb3a5e531c51dbee0be9944c18b1bc49c2f76ca",
     ltsNode: "89e1853138db51e8b82d3e98ba9c0d3f2956a28e5e55ea1b7e12d25aae92d5dd",
     fnm: "4eaff58b2c5bf30d0934027572dd0b5bbb60d2a1af309230b53662d4b1d45599",
-    uv: "74f2f5c6024d397481db228db8fc25eed420db192243f88438c118e7e013e585",
     rustup: "9f608c142e0e38a78957d0661ba1dfaf0b6fb37184cfaa4b9a0aa57af6184282",
     python: "d1367a6c3cd86a9e35712072841f1376859f3b47a2a54e224421a0f9fd169047",
   },
@@ -149,12 +148,7 @@ const pinsFor = (arch) => {
       url: `https://github.com/Schniz/fnm/releases/download/v${FNM_VERSION}/${FNM_ASSET[arch]}.zip`,
       digest: pins.fnm,
     },
-    uv: {
-      name: "uv",
-      version: UV_VERSION,
-      url: `https://github.com/astral-sh/uv/releases/download/${UV_VERSION}/uv-${pins.target}.tar.gz`,
-      digest: pins.uv,
-    },
+    uv: uvArchive(arch),
     rustup: {
       name: "rustup",
       version: RUSTUP_VERSION,
