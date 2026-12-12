@@ -1,56 +1,183 @@
 import assert from "node:assert/strict";
-import { execFile } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import test from "node:test";
-import { promisify } from "node:util";
-import { createTurnUsage, hookCommand } from "./pi-turn-hook.mjs";
+import { after, test } from "node:test";
+import { installArchive, installPiTurnHook } from "./harness-layer.mjs";
+import { layerRecipe, PI_TURN_HOOK } from "./harness-recipes.mjs";
 
-const exec = promisify(execFile);
-
-test("settled usage sums every assistant response and starts the next turn empty", () => {
-  const turn = createTurnUsage();
-  turn.add({ role: "user" });
-  turn.add({
-    role: "assistant",
-    usage: { input: 10, output: 2, cacheRead: 30, cacheWrite: 4, cost: { total: 0.125 } },
+const arch = { x64: "amd64", arm64: "arm64" }[process.arch];
+if (!arch) throw new Error(`the Pi turn-hook smoke has no archive for ${process.arch}`);
+const work = mkdtempSync(join(tmpdir(), "pi-turn-hook-rpc-"));
+const tree = join(work, "layer");
+mkdirSync(join(tree, "bin"), { recursive: true });
+await installArchive(layerRecipe("PiDev", arch).install, tree, work);
+installPiTurnHook(tree);
+const pi = join(tree, "bin", "pi");
+const extension = join(tree, PI_TURN_HOOK);
+const requests = [];
+const provider = createServer((request, response) => {
+  if (request.method !== "POST" || request.url !== "/v1/chat/completions") {
+    response.writeHead(404).end();
+    return;
+  }
+  let body = "";
+  request.setEncoding("utf8");
+  request.on("data", (chunk) => {
+    body += chunk;
   });
-  turn.add({
-    role: "assistant",
-    usage: { input: 5, output: 3, cacheRead: 20, cacheWrite: 6, cost: { total: 0.25 } },
+  request.on("end", () => {
+    requests.push(JSON.parse(body));
+    response.writeHead(200, { "content-type": "text/event-stream", connection: "close" });
+    const chunk = (delta, finishReason, usage) => ({
+      id: "turn-hook-response",
+      object: "chat.completion.chunk",
+      created: 0,
+      model: "turn-hook",
+      choices: [{ index: 0, delta, finish_reason: finishReason }],
+      ...(usage ? { usage } : {}),
+    });
+    response.write(`data: ${JSON.stringify(chunk({ role: "assistant", content: "done" }, null))}\n\n`);
+    const usage = {
+      prompt_tokens: 29,
+      completion_tokens: 7,
+      total_tokens: 36,
+      prompt_tokens_details: { cached_tokens: 13, cache_write_tokens: 5 },
+    };
+    response.end(`data: ${JSON.stringify(chunk({}, "stop", usage))}\n\ndata: [DONE]\n\n`);
   });
-  assert.deepEqual(turn.take(), { input: 15, output: 5, cacheRead: 50, cacheWrite: 10, cost: 0.375 });
-  assert.deepEqual(turn.take(), { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0 });
 });
+provider.listen(0, "127.0.0.1");
+await once(provider, "listening");
+const address = provider.address();
+if (!address || typeof address === "string") throw new Error("the local provider has no TCP port");
+const models = {
+  providers: {
+    "tumpel-test": {
+      baseUrl: `http://127.0.0.1:${address.port}/v1`,
+      api: "openai-completions",
+      apiKey: "local",
+      models: [
+        {
+          id: "turn-hook",
+          reasoning: false,
+          input: ["text"],
+          cost: { input: 1_000_000, output: 1_000_000, cacheRead: 1_000_000, cacheWrite: 1_000_000 },
+          contextWindow: 128_000,
+          maxTokens: 1024,
+        },
+      ],
+    },
+  },
+};
 
-test("the hook receives the same complete usage report on stdin and in its environment", async (t) => {
-  const directory = mkdtempSync(join(tmpdir(), "pi-turn-hook-"));
-  t.after(() => rmSync(directory, { recursive: true, force: true }));
-  const script = join(directory, "hook.mjs");
-  const output = join(directory, "report.json");
+after(() => rmSync(work, { recursive: true, force: true }));
+after(() => new Promise((resolve, reject) => provider.close((error) => (error ? reject(error) : resolve()))));
+
+const makeHome = (command) => {
+  const home = mkdtempSync(join(work, "home-"));
+  mkdirSync(join(home, ".pi", "agent"), { recursive: true });
+  writeFileSync(join(home, ".pi", "agent", "models.json"), JSON.stringify(models));
+  return {
+    home,
+    env: {
+      PATH: process.env.PATH ?? "",
+      HOME: home,
+      LANG: "C.UTF-8",
+      PI_CACHE_RETENTION: "none",
+      PI_SKIP_VERSION_CHECK: "1",
+      PI_TELEMETRY: "0",
+      TUMPEL_END_OF_TURN_HOOK: command,
+    },
+  };
+};
+
+const startPi = (home, env) => {
+  const child = spawn(
+    pi,
+    ["--mode", "rpc", "--no-session", "--extension", extension, "--model", "tumpel-test/turn-hook"],
+    { cwd: home, env, stdio: ["pipe", "pipe", "pipe"] },
+  );
+  const records = [];
+  let buffered = "";
+  let stderr = "";
+  let settle;
+  const settled = new Promise((resolve) => {
+    settle = resolve;
+  });
+  child.stdout.setEncoding("utf8");
+  child.stdout.on("data", (chunk) => {
+    buffered += chunk;
+    const lines = buffered.split("\n");
+    buffered = lines.pop() ?? "";
+    for (const line of lines) {
+      const record = JSON.parse(line);
+      records.push(record);
+      if (record.type === "agent_settled") {
+        settle(record);
+        child.stdin.end();
+      }
+    }
+  });
+  child.stderr.setEncoding("utf8");
+  child.stderr.on("data", (chunk) => {
+    stderr += chunk;
+  });
+  const closed = new Promise((resolve) => {
+    child.once("close", (code, signal) => resolve({ code, signal, records, stderr }));
+  });
+  const timer = setTimeout(() => child.kill("SIGKILL"), 20_000);
+  child.once("close", () => clearTimeout(timer));
+  child.stdin.write(`${JSON.stringify({ type: "prompt", message: "say hi" })}\n`);
+  return { child, records, settled, closed };
+};
+
+test("the packaged Pi hook receives complete usage before agent_settled", async (t) => {
+  const reportPath = join(work, "report.json");
+  const script = join(work, "record-hook.mjs");
   writeFileSync(
     script,
-    `import { writeFileSync } from "node:fs";\nlet input = "";\nfor await (const chunk of process.stdin) input += chunk;\nwriteFileSync(process.argv[2], JSON.stringify({ stdin: JSON.parse(input), environment: JSON.parse(process.env.TUMPEL_TURN_USAGE) }));\n`,
+    `import { readFileSync, writeFileSync } from "node:fs";\nconst stdin = JSON.parse(readFileSync(0, "utf8"));\nconst environment = JSON.parse(process.env.TUMPEL_TURN_USAGE);\nwriteFileSync(process.argv[2], JSON.stringify({ stdin, environment }));\n`,
   );
-  const command = `${JSON.stringify(process.execPath)} ${JSON.stringify(script)} ${JSON.stringify(output)}`;
-  await exec("/bin/sh", [
-    "-c",
-    hookCommand(command, { input: 11, output: 7, cacheRead: 13, cacheWrite: 5, cost: 0.0625 }),
-  ]);
-  const report = {
-    inputTokens: 11,
-    outputTokens: 7,
-    cacheReadTokens: 13,
-    cacheWriteTokens: 5,
-    costUsd: 0.0625,
-  };
-  assert.deepEqual(JSON.parse(readFileSync(output, "utf8")), { stdin: report, environment: report });
+  const command = `cd ${JSON.stringify(work)} && ${JSON.stringify(process.execPath)} ${JSON.stringify(script)} ${JSON.stringify(reportPath)}`;
+  const { home, env } = makeHome(command);
+  const run = startPi(home, env);
+  t.after(() => run.child.kill("SIGKILL"));
+  const first = await Promise.race([run.settled, run.closed]);
+  if (first.type !== "agent_settled")
+    assert.fail(`Pi exited before agent_settled: ${JSON.stringify(first)}`);
+  assert.deepEqual(JSON.parse(readFileSync(reportPath, "utf8")), {
+    stdin: { inputTokens: 11, outputTokens: 7, cacheReadTokens: 13, cacheWriteTokens: 5, costUsd: 36 },
+    environment: { inputTokens: 11, outputTokens: 7, cacheReadTokens: 13, cacheWriteTokens: 5, costUsd: 36 },
+  });
+  const result = await run.closed;
+  assert.equal(result.code, 0, result.stderr);
+  assert.equal(result.signal, null);
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].stream, true);
 });
 
-test("the hook command returns the configured command's failure status", async () => {
-  await assert.rejects(
-    exec("/bin/sh", ["-c", hookCommand("exit 7", { input: 1, output: 2, cacheRead: 3, cacheWrite: 4, cost: 5 })]),
-    (error) => error.code === 7,
-  );
+test("a failed packaged Pi hook prevents agent_settled", async (t) => {
+  const { home, env } = makeHome("exit 7");
+  const run = startPi(home, env);
+  t.after(() => run.child.kill("SIGKILL"));
+  const result = await run.closed;
+  assert.equal(result.code, 1);
+  assert.equal(result.signal, null);
+  assert.equal(result.records.some((record) => record.type === "agent_settled"), false);
+  assert.match(result.stderr, /the command exited with status 7/);
+});
+
+test("a signal-terminated packaged Pi hook is not a zero exit", async (t) => {
+  const { home, env } = makeHome("kill -TERM $$");
+  const run = startPi(home, env);
+  t.after(() => run.child.kill("SIGKILL"));
+  const result = await run.closed;
+  assert.equal(result.code, 1);
+  assert.equal(result.signal, null);
+  assert.equal(result.records.some((record) => record.type === "agent_settled"), false);
+  assert.match(result.stderr, /the command was terminated by SIGTERM/);
 });
