@@ -85,7 +85,7 @@ const installOf = (entry, run, arch, root) => {
       digest: wheel.sha256,
       uv: uvArchive(arch),
       root,
-      mountedChecks: run.mountedChecks,
+      layerChecks: run.layerChecks,
     };
   }
   if (recipe.kind === "Npm") {
