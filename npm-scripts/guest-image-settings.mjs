@@ -134,7 +134,7 @@ export const HARNESS_RUNS = {
       { name: "VIBE_ENABLE_AUTO_UPDATE", value: "false" },
       { name: "PYTHON_KEYRING_BACKEND", value: "keyring.backends.fail.Keyring" },
     ],
-    mountedChecks: [
+    layerChecks: [
       ["vibe", "--version"],
       ["vibe-app-server", "--help"],
     ],
