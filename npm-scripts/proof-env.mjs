@@ -88,7 +88,9 @@ const outputs = JSON.parse(tofu(["output", "-json"], true));
 const value = (name) =>
   outputs[name]?.value || die(`tofu output ${name} is missing; run npm run deploy:infra for ${STAGE}`);
 
-const endpoint = `https://${value("hostname")}`;
+const hostname = value("hostname");
+if (!hostname.startsWith("api.")) die(`tofu output hostname ${hostname} does not start with api.`);
+const endpoint = `https://${hostname}`;
 
 const download = (release, kind, entries, architecture) =>
   downloadRelease({ endpoint, stage: STAGE, release, kind, entries, architecture, dir: RELEASE_DIR }).catch((error) =>
@@ -117,6 +119,7 @@ const child = spawnSync(command === "tumpel" ? cli : command, args, {
     TUMPEL_PROOF_ENDPOINT: endpoint,
     TUMPEL_PROOF_WRANGLER_CONFIG: join(CONTROL_PLANE, "packages", "control-plane", "wrangler.jsonc"),
     TUMPEL_PROOF_ISSUER: `https://${value("issuer_hostname")}`,
+    TUMPEL_PROOF_MODEL_HOST: hostname.replace(/^api\./, "proof-model."),
   },
 });
 if (child.error) die(`${command}: ${child.error.message}`);
