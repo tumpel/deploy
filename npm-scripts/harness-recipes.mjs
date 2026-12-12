@@ -18,8 +18,9 @@ const { HARNESS_CATALOG } = await controlPlaneModule("packages/control-plane/src
 export const LAYER_ROOT = "/opt/harness";
 export const MKSQUASHFS_FLAGS = ["-comp", "zstd", "-all-root", "-all-time", "0", "-mkfs-time", "0"];
 export const LAYER_ARCHITECTURES = { amd64: "Amd64", arm64: "Arm64" };
+export const PI_TURN_HOOK = "pi-turn-hook.mjs";
 
-const BUILD_SOURCES = ["harness-recipes.mjs", "harness-layer.mjs"].map((name) =>
+const BUILD_SOURCES = ["harness-recipes.mjs", "harness-layer.mjs", PI_TURN_HOOK].map((name) =>
   readFileSync(new URL(`./${name}`, import.meta.url), "utf8"),
 );
 
@@ -51,11 +52,12 @@ const catalogRecipe = (name, arch) => {
     throw new Error(`the guest has no turn protocol for ${entry.harness} yet; build ${layerHarnesses().join(" or ")}`);
   const run = HARNESS_RUNS[entry.harness];
   const root = rootOf(entry.harness, entry.harnessVersion);
+  const flags = entry.harness === "PiDev" ? [...run.flags, "--extension", `${root}/${PI_TURN_HOOK}`] : run.flags;
   const harness = GuestHarnessSchema.parse({
     harness: entry.harness,
     harnessVersion: entry.harnessVersion,
     protocol: run.protocol,
-    command: [`${root}/bin/${run.binary}`, ...run.flags],
+    command: [`${root}/bin/${run.binary}`, ...flags],
     workingDirectory: WORKING_DIRECTORY,
     cloneSeconds: CLONE_SECONDS,
     environment: ENVIRONMENT,

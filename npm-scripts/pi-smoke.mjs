@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 import { spawn } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 
 const SECONDS = 30;
 
@@ -16,6 +16,8 @@ const die = (message) => {
 
 const [pi] = process.argv.slice(2);
 if (!pi) die("pass the Pi binary: npm run smoke:pi -- <harness layer>/bin/pi");
+const extension = join(dirname(dirname(resolve(pi))), "pi-turn-hook.mjs");
+if (!existsSync(extension)) die(`the harness layer has no ${extension}`);
 
 const scratch = join(homedir(), "development", ".tmp");
 mkdirSync(scratch, { recursive: true });
@@ -32,7 +34,7 @@ const environment = (extra) => ({
 
 const missingKey = () =>
   new Promise((resolve) => {
-    const child = spawn(pi, ["--mode", "rpc", "--model", "openrouter/tumpel/smoke"], {
+    const child = spawn(pi, ["--mode", "rpc", "--extension", extension, "--model", "openrouter/tumpel/smoke"], {
       cwd: home,
       env: environment({}),
       stdio: ["pipe", "pipe", "inherit"],
@@ -61,4 +63,4 @@ const missingKey = () =>
 
 await missingKey();
 rmSync(home, { recursive: true, force: true });
-console.log(`smoke:pi: ${pi} refuses a prompt without OPENROUTER_API_KEY`);
+console.log(`smoke:pi: ${pi} loads the turn hook and refuses a prompt without OPENROUTER_API_KEY`);

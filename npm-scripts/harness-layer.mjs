@@ -15,7 +15,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { controlPlanePackage } from "./control-plane-source.mjs";
-import { extractArchive, layerHarnesses, layerRecipe, MKSQUASHFS_FLAGS } from "./harness-recipes.mjs";
+import { extractArchive, layerHarnesses, layerRecipe, MKSQUASHFS_FLAGS, PI_TURN_HOOK } from "./harness-recipes.mjs";
 import { disabledReason, RELEASE_ARCHITECTURES } from "./release-architectures.mjs";
 
 const { HarnessLayerManifestSchema } = await controlPlanePackage("@tumpel/schemas");
@@ -106,6 +106,8 @@ const buildLayer = async (name, arch) => {
     }
     if (recipe.install.kind === "Archive" || recipe.install.kind === "Zip")
       await installArchive(recipe.install, tree, work);
+    if (name === "PiDev")
+      copyFileSync(fileURLToPath(new URL(`./${PI_TURN_HOOK}`, import.meta.url)), join(tree, PI_TURN_HOOK));
     writeFileSync(join(tree, "tumpel-harness.json"), `${JSON.stringify(recipe.harness, null, 2)}\n`);
     run("chmod", ["-R", "u+rwX,go+rX,go-w", tree]);
     const layer = join(work, "layer.squashfs");
