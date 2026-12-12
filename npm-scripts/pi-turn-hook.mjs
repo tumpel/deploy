@@ -5,7 +5,6 @@ const HOOK_VARIABLE = "TUMPEL_END_OF_TURN_HOOK";
 const USAGE_VARIABLE = "TUMPEL_TURN_USAGE";
 const HOOK_TIMEOUT_MS = 30_000;
 const HOOK_MAX_BUFFER = 64 * 1024;
-const TERMINATION_TIMEOUT_MS = 5_000;
 
 const emptyUsage = () => ({ input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0 });
 
@@ -38,31 +37,6 @@ const killGroup = (pid) => {
   } catch (error) {
     if (error.code !== "ESRCH") throw error;
   }
-};
-
-const confirmGroupExit = (pid) => {
-  if (pid === undefined) return Promise.resolve();
-  return new Promise((resolve, reject) => {
-    const deadline = Date.now() + TERMINATION_TIMEOUT_MS;
-    const check = () => {
-      try {
-        process.kill(-pid, 0);
-      } catch (error) {
-        if (error.code === "ESRCH") {
-          resolve();
-          return;
-        }
-        reject(error);
-        return;
-      }
-      if (Date.now() >= deadline) {
-        reject(new Error(`process group ${pid} did not terminate`));
-        return;
-      }
-      setTimeout(check, 10);
-    };
-    check();
-  });
 };
 
 const runHook = (command, report) =>
@@ -104,18 +78,13 @@ const runHook = (command, report) =>
         failure ??= error;
       }
     };
-    const cleanup = async () => {
+    const cleanup = () => {
       if (cleaning) return;
       cleaning = true;
       stop();
       child.stdin.destroy();
       child.stdout.destroy();
       child.stderr.destroy();
-      try {
-        await confirmGroupExit(child.pid);
-      } catch (error) {
-        failure ??= error;
-      }
       finish();
     };
     const append = (parts, chunk) => {
@@ -127,12 +96,12 @@ const runHook = (command, report) =>
       }
       if (chunk.length > remaining) {
         truncated = true;
-        void cleanup();
+        cleanup();
       }
     };
     const streamFailure = (error) => {
       failure ??= error;
-      void cleanup();
+      cleanup();
     };
     child.stdout.on("data", (chunk) => append(stdout, chunk));
     child.stderr.on("data", (chunk) => append(stderr, chunk));
@@ -144,11 +113,11 @@ const runHook = (command, report) =>
     });
     child.on("error", (error) => {
       failure ??= error;
-      void cleanup();
+      cleanup();
     });
     deadline = setTimeout(() => {
       timedOut = true;
-      void cleanup();
+      cleanup();
     }, HOOK_TIMEOUT_MS);
     child.once("close", (exitCode, exitSignal) => {
       code = exitCode;
@@ -156,7 +125,7 @@ const runHook = (command, report) =>
       if (timedOut || settled) return;
       clearTimeout(deadline);
       if (code !== 0 || signal !== null || truncated || failure) {
-        void cleanup();
+        cleanup();
         return;
       }
       finish();

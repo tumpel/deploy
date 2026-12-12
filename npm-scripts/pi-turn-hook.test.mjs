@@ -211,19 +211,11 @@ test("a signal-terminated packaged Pi hook is not a zero exit", async (t) => {
 test("a timed-out packaged Pi hook kills its child and prevents agent_settled", { timeout: 55_000 }, async (t) => {
   const pidPath = join(work, "lingering-child.pid");
   const script = join(work, "lingering-child.mjs");
-  writeFileSync(script, "setInterval(() => Date.now(), 1000);\n");
+  writeFileSync(script, "setTimeout(() => {}, 60_000);\n");
   const command = `${JSON.stringify(process.execPath)} ${JSON.stringify(script)} & child=$!; printf '%s' "$child" > ${JSON.stringify(pidPath)}; wait "$child"`;
   const { home, env } = makeHome(command);
   const run = startPi(home, env, 45_000);
-  t.after(() => {
-    run.child.kill("SIGKILL");
-    if (!existsSync(pidPath)) return;
-    try {
-      process.kill(Number(readFileSync(pidPath, "utf8")), "SIGKILL");
-    } catch (error) {
-      if (error.code !== "ESRCH") throw error;
-    }
-  });
+  t.after(() => run.child.kill("SIGKILL"));
   const result = await run.closed;
   assert.equal(result.code, 1);
   assert.equal(result.signal, null);
