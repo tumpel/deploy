@@ -1,25 +1,33 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
-import { installArchive, installPiTurnHook } from "./harness-layer.mjs";
-import { layerRecipe, PI_TURN_HOOK } from "./harness-recipes.mjs";
+import { assembleLayerTree } from "./harness-layer.mjs";
 
 const arch = { x64: "amd64", arm64: "arm64" }[process.arch];
 if (!arch) throw new Error(`the Pi turn-hook smoke has no archive for ${process.arch}`);
 const work = mkdtempSync(join(tmpdir(), "pi-turn-hook-rpc-"));
-const tree = join(work, "layer");
-mkdirSync(join(tree, "bin"), { recursive: true });
-await installArchive(layerRecipe("PiDev", arch).install, tree, work);
-installPiTurnHook(tree);
-const pi = join(tree, "bin", "pi");
-const extension = join(tree, PI_TURN_HOOK);
+const { recipe, tree } = await assembleLayerTree("PiDev", arch, work);
+const harness = JSON.parse(readFileSync(join(tree, "tumpel-harness.json"), "utf8"));
+const command = harness.command.map((part) =>
+  part.startsWith(`${recipe.root}/`) ? join(tree, part.slice(recipe.root.length + 1)) : part,
+);
+const [pi, ...args] = command;
 const requests = [];
+let notifyHook;
+const hookReady = new Promise((resolve) => {
+  notifyHook = resolve;
+});
 const provider = createServer((request, response) => {
+  if (request.method === "POST" && request.url === "/hook-gate") {
+    request.resume();
+    request.on("end", () => notifyHook(response));
+    return;
+  }
   if (request.method !== "POST" || request.url !== "/v1/chat/completions") {
     response.writeHead(404).end();
     return;
@@ -95,12 +103,12 @@ const makeHome = (command) => {
   };
 };
 
-const startPi = (home, env) => {
-  const child = spawn(
-    pi,
-    ["--mode", "rpc", "--no-session", "--extension", extension, "--model", "tumpel-test/turn-hook"],
-    { cwd: home, env, stdio: ["pipe", "pipe", "pipe"] },
-  );
+const startPi = (home, env, watchdogMs = 20_000) => {
+  const child = spawn(pi, [...args, "--no-session", "--model", "tumpel-test/turn-hook"], {
+    cwd: home,
+    env,
+    stdio: ["pipe", "pipe", "pipe"],
+  });
   const records = [];
   let buffered = "";
   let stderr = "";
@@ -129,7 +137,7 @@ const startPi = (home, env) => {
   const closed = new Promise((resolve) => {
     child.once("close", (code, signal) => resolve({ code, signal, records, stderr }));
   });
-  const timer = setTimeout(() => child.kill("SIGKILL"), 20_000);
+  const timer = setTimeout(() => child.kill("SIGKILL"), watchdogMs);
   child.once("close", () => clearTimeout(timer));
   child.stdin.write(`${JSON.stringify({ type: "prompt", message: "say hi" })}\n`);
   return { child, records, settled, closed };
@@ -140,12 +148,25 @@ test("the packaged Pi hook receives complete usage before agent_settled", async 
   const script = join(work, "record-hook.mjs");
   writeFileSync(
     script,
-    `import { readFileSync, writeFileSync } from "node:fs";\nconst stdin = JSON.parse(readFileSync(0, "utf8"));\nconst environment = JSON.parse(process.env.TUMPEL_TURN_USAGE);\nwriteFileSync(process.argv[2], JSON.stringify({ stdin, environment }));\n`,
+    `import { readFileSync, writeFileSync } from "node:fs";\nconst stdin = JSON.parse(readFileSync(0, "utf8"));\nconst environment = JSON.parse(process.env.TUMPEL_TURN_USAGE);\nwriteFileSync(process.argv[2], JSON.stringify({ stdin, environment }));\nconst response = await fetch(process.argv[3], { method: "POST" });\nif (!response.ok) throw new Error(\`the hook gate answered \${response.status}\`);\n`,
   );
-  const command = `cd ${JSON.stringify(work)} && ${JSON.stringify(process.execPath)} ${JSON.stringify(script)} ${JSON.stringify(reportPath)}`;
+  const gateUrl = `http://127.0.0.1:${address.port}/hook-gate`;
+  const command = `cd ${JSON.stringify(work)} && ${JSON.stringify(process.execPath)} ${JSON.stringify(script)} ${JSON.stringify(reportPath)} ${JSON.stringify(gateUrl)}`;
   const { home, env } = makeHome(command);
   const run = startPi(home, env);
   t.after(() => run.child.kill("SIGKILL"));
+  const gate = await Promise.race([hookReady, run.closed]);
+  if (typeof gate.end !== "function") assert.fail(`Pi exited before the hook gate: ${JSON.stringify(gate)}`);
+  t.after(() => {
+    if (!gate.writableEnded) gate.end();
+  });
+  assert.equal(existsSync(reportPath), true);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(
+    run.records.some((record) => record.type === "agent_settled"),
+    false,
+  );
+  gate.end("released");
   const first = await Promise.race([run.settled, run.closed]);
   if (first.type !== "agent_settled") assert.fail(`Pi exited before agent_settled: ${JSON.stringify(first)}`);
   assert.deepEqual(JSON.parse(readFileSync(reportPath, "utf8")), {
@@ -185,4 +206,33 @@ test("a signal-terminated packaged Pi hook is not a zero exit", async (t) => {
     false,
   );
   assert.match(result.stderr, /the command was terminated by SIGTERM/);
+});
+
+test("a timed-out packaged Pi hook kills its child and prevents agent_settled", { timeout: 55_000 }, async (t) => {
+  const pidPath = join(work, "lingering-child.pid");
+  const script = join(work, "lingering-child.mjs");
+  writeFileSync(script, "setInterval(() => Date.now(), 1000);\n");
+  const command = `${JSON.stringify(process.execPath)} ${JSON.stringify(script)} & child=$!; printf '%s' "$child" > ${JSON.stringify(pidPath)}; wait "$child"`;
+  const { home, env } = makeHome(command);
+  const run = startPi(home, env, 45_000);
+  t.after(() => {
+    run.child.kill("SIGKILL");
+    if (!existsSync(pidPath)) return;
+    try {
+      process.kill(Number(readFileSync(pidPath, "utf8")), "SIGKILL");
+    } catch (error) {
+      if (error.code !== "ESRCH") throw error;
+    }
+  });
+  const result = await run.closed;
+  assert.equal(result.code, 1);
+  assert.equal(result.signal, null);
+  assert.equal(
+    result.records.some((record) => record.type === "agent_settled"),
+    false,
+  );
+  assert.match(result.stderr, /the command did not finish within 30 seconds/);
+  const child = Number(readFileSync(pidPath, "utf8"));
+  assert.equal(Number.isInteger(child) && child > 0, true);
+  assert.throws(() => process.kill(child, 0), (error) => error.code === "ESRCH");
 });

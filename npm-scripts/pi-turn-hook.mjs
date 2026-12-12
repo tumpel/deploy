@@ -78,12 +78,45 @@ const runHook = (command, report) =>
     let truncated = false;
     let timedOut = false;
     let failure;
+    let code = null;
+    let signal = null;
+    let settled = false;
+    let cleaning = false;
+    let deadline;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(deadline);
+      resolve({
+        code,
+        signal,
+        stdout: Buffer.concat(stdout).toString("utf8"),
+        stderr: Buffer.concat(stderr).toString("utf8"),
+        timedOut,
+        truncated,
+        error: failure,
+      });
+    };
     const stop = () => {
       try {
         killGroup(child.pid);
       } catch (error) {
         failure ??= error;
       }
+    };
+    const cleanup = async () => {
+      if (cleaning) return;
+      cleaning = true;
+      stop();
+      child.stdin.destroy();
+      child.stdout.destroy();
+      child.stderr.destroy();
+      try {
+        await confirmGroupExit(child.pid);
+      } catch (error) {
+        failure ??= error;
+      }
+      finish();
     };
     const append = (parts, chunk) => {
       const remaining = HOOK_MAX_BUFFER - buffered;
@@ -94,12 +127,12 @@ const runHook = (command, report) =>
       }
       if (chunk.length > remaining) {
         truncated = true;
-        stop();
+        void cleanup();
       }
     };
     const streamFailure = (error) => {
       failure ??= error;
-      stop();
+      void cleanup();
     };
     child.stdout.on("data", (chunk) => append(stdout, chunk));
     child.stderr.on("data", (chunk) => append(stderr, chunk));
@@ -111,30 +144,22 @@ const runHook = (command, report) =>
     });
     child.on("error", (error) => {
       failure ??= error;
+      void cleanup();
     });
-    const deadline = setTimeout(() => {
+    deadline = setTimeout(() => {
       timedOut = true;
-      stop();
+      void cleanup();
     }, HOOK_TIMEOUT_MS);
-    child.once("close", async (code, signal) => {
+    child.once("close", (exitCode, exitSignal) => {
+      code = exitCode;
+      signal = exitSignal;
+      if (timedOut || settled) return;
       clearTimeout(deadline);
-      if (code !== 0 || signal !== null || timedOut || truncated || failure) {
-        stop();
-        try {
-          await confirmGroupExit(child.pid);
-        } catch (error) {
-          failure ??= error;
-        }
+      if (code !== 0 || signal !== null || truncated || failure) {
+        void cleanup();
+        return;
       }
-      resolve({
-        code,
-        signal,
-        stdout: Buffer.concat(stdout).toString("utf8"),
-        stderr: Buffer.concat(stderr).toString("utf8"),
-        timedOut,
-        truncated,
-        error: failure,
-      });
+      finish();
     });
     child.stdin.end(report);
   });

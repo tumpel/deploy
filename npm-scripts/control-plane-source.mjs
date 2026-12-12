@@ -12,6 +12,7 @@ const pin = JSON.parse(readFileSync(PINS, "utf8")).controlPlane;
 if (!/^[0-9a-f]{40}$/.test(String(pin))) throw new Error(`${PINS} names controlPlane ${pin}, not a commit sha`);
 
 const SOURCE = join(ROOT, ".tmp", "control-plane", pin);
+let source = SOURCE;
 
 const run = (command, args, cwd) => {
   const result = spawnSync(command, args, { cwd, stdio: ["ignore", "inherit", "inherit"], timeout: 600_000 });
@@ -21,7 +22,6 @@ const run = (command, args, cwd) => {
 
 const checkout = () => {
   if (existsSync(join(SOURCE, "node_modules"))) return;
-  if (existsSync(SOURCE)) rmSync(SOURCE, { recursive: true, force: true });
   mkdirSync(dirname(SOURCE), { recursive: true });
   const staging = mkdtempSync(`${SOURCE}.partial-`);
   run("git", ["init", "--quiet"], staging);
@@ -31,14 +31,21 @@ const checkout = () => {
   try {
     renameSync(staging, SOURCE);
   } catch (error) {
-    if (!existsSync(join(SOURCE, "node_modules"))) throw error;
-    rmSync(staging, { recursive: true, force: true });
+    if (existsSync(join(SOURCE, "node_modules"))) {
+      rmSync(staging, { recursive: true, force: true });
+      return;
+    }
+    if (error.code === "ENOTEMPTY" || error.code === "EEXIST" || error.code === "ENOTDIR") {
+      source = staging;
+      return;
+    }
+    throw error;
   }
 };
 
 checkout();
 
-export const controlPlaneModule = (path) => import(pathToFileURL(join(SOURCE, path)).href);
+export const controlPlaneModule = (path) => import(pathToFileURL(join(source, path)).href);
 
 export const controlPlanePackage = (name) =>
-  import(pathToFileURL(createRequire(join(SOURCE, "packages", "control-plane", "package.json")).resolve(name)).href);
+  import(pathToFileURL(createRequire(join(source, "packages", "control-plane", "package.json")).resolve(name)).href);
