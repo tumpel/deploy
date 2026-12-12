@@ -15,6 +15,7 @@ const ROOTS = [
   "unzip",
   "zip",
   "ripgrep",
+  "squashfs-tools",
   "fd-find",
   "tree",
   "xvfb",
