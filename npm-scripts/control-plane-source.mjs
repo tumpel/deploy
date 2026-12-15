@@ -40,6 +40,8 @@ const checkout = () => {
 
 checkout();
 
+export const controlPlaneSource = SOURCE;
+
 export const controlPlaneModule = (path) => import(pathToFileURL(join(SOURCE, path)).href);
 
 export const controlPlanePackage = (name) =>
