@@ -208,6 +208,7 @@ export const activateCandidate = async (
   input,
   {
     pins,
+    compatibility,
     handoff,
     lease,
     prepared,
@@ -225,6 +226,7 @@ export const activateCandidate = async (
   },
 ) => {
   if (input === undefined) {
+    await compatibility();
     notice(
       "::notice::Candidate client evidence is absent; deploying dashboard, migrations and API in the existing order.",
     );
