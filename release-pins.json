@@ -3,5 +3,5 @@
   "cli": "1.0.0-rc.53",
   "controlPlane": "bfe90e60dc005ae96fbaddc154c0f5a3c7ffe3b0",
   "infra": "ba08941aa685901a2a699ee5a97e22994e33cda1",
-  "dashboard": "8fbcb1ffc42bf1520eec8b1ea430dcbfc03c9b24"
+  "dashboard": "fe3a6fb7f537ba2d25ce14b1181a1d1d53ab637a"
 }
