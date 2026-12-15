@@ -4,9 +4,10 @@ import { createPublicKey } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 
 import { fetched, github } from "./candidate-source.mjs";
+import { deployedProtocolBreaks } from "./dashboard-protocol.mjs";
 import { activateCandidate, candidateFor, readCandidate } from "./rollout.mjs";
 
 const API = "https://api.cloudflare.com/client/v4";
@@ -127,10 +128,7 @@ const dashboard = async () =>
 await activateCandidate(candidate, {
   pins,
   compatibility: async () => {
-    const { deployedProtocolBreaks } = await import(
-      pathToFileURL(join(ROOT, "npm-scripts", "dashboard-protocol.mjs")).href
-    );
-    const result = deployedProtocolBreaks(ROOT, DASHBOARD_SOURCE);
+    const result = await deployedProtocolBreaks(ROOT, DASHBOARD_SOURCE);
     if (result.breaks.length > 0)
       die(
         `dashboard ${dashboardPin} on protocol ${result.dashboard} cannot read control plane ${pin} on protocol ${result.served}: ${result.breaks.join("; ")}. Pin a compatible dashboard first.`,
