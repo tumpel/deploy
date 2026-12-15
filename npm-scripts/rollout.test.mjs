@@ -47,6 +47,7 @@ test("today's pin PR and release without evidence retain their deployment and pu
     const notices = [];
     await activateCandidate(candidate, {
       pins,
+      compatibility: async () => mutations.push("compatibility"),
       notice: (message) => notices.push(message),
       handoff: async () => assert.fail("the legacy path does not require the new infra fingerprint gate"),
       readiness: async () => assert.fail("today's pipeline produces no readiness record"),
@@ -63,12 +64,29 @@ test("today's pin PR and release without evidence retain their deployment and pu
       readiness: async () => assert.fail("the legacy release adds no readiness gate"),
       put: async (key, value) => mutations.push([key, value]),
     });
-    assert.deepEqual(mutations, ["dashboard", "migrations", "API", ["current.json", manifest]]);
+    assert.deepEqual(mutations, ["compatibility", "dashboard", "migrations", "API", ["current.json", manifest]]);
     assert.equal(notices.length, 2);
     assert.ok(notices.every((message) => message.startsWith("::notice::Candidate client evidence is absent;")));
   } finally {
     rmSync(dir, { recursive: true });
   }
+});
+
+test("an incompatible default pair stops before Worker writes", async () => {
+  const effects = [];
+  await assert.rejects(
+    activateCandidate(undefined, {
+      compatibility: async () => {
+        effects.push("compatibility");
+        throw new Error("provider removed");
+      },
+      dashboard: async () => effects.push("dashboard"),
+      migrate: async () => effects.push("migrations"),
+      api: async () => effects.push("API"),
+    }),
+    /provider removed/,
+  );
+  assert.deepEqual(effects, ["compatibility"]);
 });
 
 test("assembly without evidence retains historical green selection and pin-before-release order", async () => {
