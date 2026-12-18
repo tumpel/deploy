@@ -55,6 +55,7 @@ const GH_VERSION = "2.103.3";
 const RECALL_VERSION = "0.44.0";
 const RECALL_SOURCE_DIGEST = "54e8b769057938388f074b72086b009ba050fca06869281edf859d51560ef749";
 const RECALL_PLUGIN_DIR = "/opt/tumpel/recall-plugin";
+const SHED_VERSION = "0.1.2";
 const FNM_VERSION = "1.39.0";
 const RUSTUP_VERSION = "1.29.3";
 const RUST_CHANNEL_DIGEST = "3051e859570f64a8c5acb9d09e87425db52c7d97287c67e8f6d57d7d34ef9258";
@@ -71,6 +72,7 @@ const PINS = {
     libcurl: "f3993897876cd03ea10941c9b364965ff95d0226459f31f6c5f5b93562c80798",
     gh: "4c806978ffce1cec70853302a56d70ac6da4f19bae7adca4e1a8ab00633dd91d",
     recall: "63c2e089b8623b1a0e9711c658d60d9a6aa210ebc64d87f68e4a651110533212",
+    shed: "76719fe0223cc2baef531477ad6a13160bcda60894da0e5a251efe5ec5505022",
     ltsNode: "5c063e46bab0fbc1c17cc445d7ff129cbdcd0471be6ed83b6ab864f8143bc864",
     fnm: "7807664f39d39fc518da1c35ba0181e4b3267603c4b1dedeb4b5fc6ae440a224",
     rustup: "b1c8cb14e30889e7e2999e6b69e62d9e9b9ffc0f4df8180564d306d9680e6c55",
@@ -84,6 +86,7 @@ const PINS = {
     libcurl: "057490ffc9901df7fe09913e381442fc7615bb972a1dc4198e38bcf840447e77",
     gh: "ee32df2323c8847f5fac6cb6b4b69ca75828e9329a8f22f677021f7b3306ce63",
     recall: "a6409e67ca07b8d003f2e0855bb3a5e531c51dbee0be9944c18b1bc49c2f76ca",
+    shed: "7ca36d8d74a80468e630724638464857362f31e54c62e3010cfb4398d3f77972",
     ltsNode: "89e1853138db51e8b82d3e98ba9c0d3f2956a28e5e55ea1b7e12d25aae92d5dd",
     fnm: "4eaff58b2c5bf30d0934027572dd0b5bbb60d2a1af309230b53662d4b1d45599",
     rustup: "9f608c142e0e38a78957d0661ba1dfaf0b6fb37184cfaa4b9a0aa57af6184282",
@@ -135,6 +138,12 @@ const pinsFor = (arch) => {
       version: RECALL_VERSION,
       url: `https://github.com/mvhenten/recall/releases/download/v${RECALL_VERSION}/source.tar.gz`,
       digest: RECALL_SOURCE_DIGEST,
+    },
+    shed: {
+      name: "shed",
+      version: SHED_VERSION,
+      url: `https://github.com/mvhenten/shed/releases/download/v${SHED_VERSION}/shed-${FIRECRACKER_ARCH[arch]}-unknown-linux-musl`,
+      digest: pins.shed,
     },
     ltsNode: {
       name: "node",
@@ -436,8 +445,12 @@ const installDevTools = async (tree, pins, work) => {
   await bundlePrebuild(join(tree, "opt/tumpel/prebuild.mjs"));
   rmSync(join(tree, "etc/resolv.conf"), { force: true });
   writeFileSync(join(tree, "etc/resolv.conf"), "nameserver 1.1.1.1\nnameserver 9.9.9.9\n");
+  const shed = join(tree, "usr/local/bin/shed");
+  copyFileSync(await download(pins.shed), shed);
+  chmodSync(shed, 0o755);
   const host = hostPins();
   const components = [
+    pins.shed,
     ...(await installGit(tree, pins)),
     ...(await installPackages(tree, pins)),
     ...(await installNodeManager(tree, pins)),
