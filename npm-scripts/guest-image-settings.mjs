@@ -92,6 +92,7 @@ export const HARNESS_RUNS = {
     protocol: "ClaudeStreamJson",
     binary: "claude",
     flags: CLAUDE_FLAGS,
+    statePaths: [".claude/projects"],
     fixedVariables: [
       { name: "DISABLE_AUTOUPDATER", value: "1" },
       { name: "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS", value: "1" },
@@ -101,24 +102,28 @@ export const HARNESS_RUNS = {
     protocol: "CodexExecJson",
     binary: "codex",
     flags: CODEX_FLAGS,
+    statePaths: [".codex/sessions"],
     fixedVariables: [],
   },
   PiDev: {
     protocol: "PiRpc",
     binary: "pi",
     flags: ["--mode", "rpc"],
+    statePaths: [".pi/agent/sessions"],
     fixedVariables: [{ name: "PI_SKIP_VERSION_CHECK", value: "1" }],
   },
   OpenCode: {
     protocol: "PromptOnStdin",
     binary: "opencode",
     flags: ["run", "--format", "json", "--auto"],
+    statePaths: [".local/share/opencode/opencode.db", ".local/share/opencode/opencode.db-wal"],
     fixedVariables: [{ name: "OPENCODE_DISABLE_AUTOUPDATE", value: "1" }],
   },
   Antigravity: {
     protocol: "AntigravityStreamJson",
     binary: "antigravity",
     flags: ["--input-format", "stream-json", "--output-format", "stream-json", "--dangerously-skip-permissions"],
+    statePaths: [".gemini/antigravity-cli/conversations", ".gemini/antigravity-cli/brain"],
     fixedVariables: [
       { name: "AGY_CLI_FORCE_FILE_TOKEN_STORAGE", value: "true" },
       { name: "AGY_CLI_DISABLE_AUTO_UPDATE", value: "true" },
@@ -129,6 +134,7 @@ export const HARNESS_RUNS = {
     protocol: "VibeStreaming",
     binary: "vibe",
     flags: ["-p", "--output", "streaming", "--auto-approve", "--trust"],
+    statePaths: [".vibe/logs/session"],
     fixedVariables: [
       { name: "VIBE_ENABLE_UPDATE_CHECKS", value: "false" },
       { name: "VIBE_ENABLE_AUTO_UPDATE", value: "false" },
@@ -143,6 +149,7 @@ export const HARNESS_RUNS = {
     protocol: "GeminiStreamJson",
     binary: "gemini.js",
     flags: ["--skip-trust", "--output-format", "stream-json", "--approval-mode", "yolo"],
+    statePaths: [".gemini/tmp"],
     fixedVariables: [],
   },
 };

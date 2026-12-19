@@ -33,17 +33,22 @@ export const layerHarnesses = () => [
 
 const rootOf = (harness, harnessVersion) => `${LAYER_ROOT}/${harness}/${harnessVersion}`;
 
+const guestHarness = (fields, statePaths) => ({ ...GuestHarnessSchema.parse(fields), statePaths });
+
 const shellRecipe = () => ({
-  harness: GuestHarnessSchema.parse({
-    harness: "Shell",
-    harnessVersion: "1",
-    protocol: "ShellLines",
-    command: ["/bin/sh", "-s"],
-    workingDirectory: WORKING_DIRECTORY,
-    cloneSeconds: CLONE_SECONDS,
-    environment: ENVIRONMENT,
-    fixedVariables: [],
-  }),
+  harness: guestHarness(
+    {
+      harness: "Shell",
+      harnessVersion: "1",
+      protocol: "ShellLines",
+      command: ["/bin/sh", "-s"],
+      workingDirectory: WORKING_DIRECTORY,
+      cloneSeconds: CLONE_SECONDS,
+      environment: ENVIRONMENT,
+      fixedVariables: [],
+    },
+    [],
+  ),
   install: { kind: "None" },
 });
 
@@ -55,16 +60,19 @@ const catalogRecipe = (name, arch) => {
   const run = HARNESS_RUNS[entry.harness];
   const root = rootOf(entry.harness, entry.harnessVersion);
   const flags = entry.harness === "PiDev" ? [...run.flags, "--extension", `${root}/${PI_TURN_HOOK}`] : run.flags;
-  const harness = GuestHarnessSchema.parse({
-    harness: entry.harness,
-    harnessVersion: entry.harnessVersion,
-    protocol: run.protocol,
-    command: [`${root}/bin/${run.binary}`, ...flags],
-    workingDirectory: WORKING_DIRECTORY,
-    cloneSeconds: CLONE_SECONDS,
-    environment: ENVIRONMENT,
-    fixedVariables: run.fixedVariables,
-  });
+  const harness = guestHarness(
+    {
+      harness: entry.harness,
+      harnessVersion: entry.harnessVersion,
+      protocol: run.protocol,
+      command: [`${root}/bin/${run.binary}`, ...flags],
+      workingDirectory: WORKING_DIRECTORY,
+      cloneSeconds: CLONE_SECONDS,
+      environment: ENVIRONMENT,
+      fixedVariables: run.fixedVariables,
+    },
+    run.statePaths,
+  );
   return { harness, install: installOf(entry, run, arch, root) };
 };
 
