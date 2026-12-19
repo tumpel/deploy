@@ -208,7 +208,7 @@ A host's free slots are its `boxCapacity`, minus the tenant's `Offered` and `Run
 | Secret set    | Named encrypted values that a persona's sessions read                                    |
 | Warm window   | How long a paused box waits for its next turn                                            |
 | Snapshot      | A session's overlay files as a manifest plus chunks in packs                             |
-| Base image    | The read-only ext4 root of every box: Ubuntu and the dev tools                           |
+| Base image    | The read-only SquashFS root of a layered box: Ubuntu and the dev tools                   |
 | Harness layer | One harness at one version as a read-only squashfs drive                                 |
 | Guest drive   | The guest agent of the supervisor's own build as a read-only squashfs drive              |
 

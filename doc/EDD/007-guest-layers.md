@@ -36,6 +36,8 @@ Every fetch takes the host's one fetch lock. A box that needs a layer another bo
 
 `ImageRelease` names `bases`, `baseLayoutVersion` and `guestProtocolVersion`. New image releases set `images` to an empty list. Older releases can still name full harness images for rollback.
 
+A turn boots in layered mode when the release has both a base for the host's architecture and a layer for that architecture and the session's harness version.
+
 The guest drive holds `tumpel-guest`, its systemd unit and `init`, the mount sequence below. The release job packs it, and the supervisor embeds it with `include_bytes!` and writes it to the cache at start. A supervisor that cannot write it exits `GuestDriveUnwritable`, code 8. `release-publish` refuses a release whose commit's `BaseLayout.Version` differs from `images.json`'s `baseLayoutVersion`, or whose `GuestProtocol.Oldest` to `GuestProtocol.Version` misses its `guestProtocolVersion`, and names the image release tag to push.
 
 ## Boot and mount sequence
