@@ -218,7 +218,7 @@ const tool = (name) => {
   const found = [...(process.env.PATH ?? "").split(":"), "/usr/sbin", "/sbin"]
     .map((dir) => join(dir, name))
     .find((path) => existsSync(path));
-  if (!found) die(`${name} is not installed; install e2fsprogs, squashfs-tools, dpkg and umoci on the build machine`);
+  if (!found) die(`${name} is not installed. Install squashfs-tools, dpkg and unzip on the build machine.`);
   return found;
 };
 
