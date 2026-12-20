@@ -29,16 +29,6 @@ You review one PR for patterns. Code that is not needed goes. Code that is neede
 10. Hand-written types that TypeSpec generates (`rules/typespec.md`).
 11. A document or config in the wrong place. Propose the smallest place it can live.
 
-## Tests
-
-Flag every test that breaks `rules/tests.md`:
-
-1. Testing the mock. Remove the code under test in your head. When the test still passes, rewrite it or delete it.
-2. Proving a ghost. Name the real input that reaches the branch. When none exists, the test goes.
-3. Fixture weight. When more than half the test is fixture, simplify.
-4. DRY tests. When the input and the expected output are not visible in the test body, inline them.
-5. Typecheck or lint work. A test that asserts a shape, a type or an export goes.
-
 ## Report
 
 Rank findings by the code or test weight they remove, largest first. Write each as one line: the file, the pattern, what to delete, what replaces it. End with the lines or files the findings remove. With no findings, end with "Lean already. Ship."

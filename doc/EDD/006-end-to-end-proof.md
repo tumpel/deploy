@@ -47,7 +47,7 @@ Steps 14 and 15 make every call as a JSON-RPC `tools/call` on `/mcp`, with the b
 19. Revoke. Revoking the host closes its connection with 4403, and the supervisor exits naming the revocation.
 20. Foreman. A foreman subscription names one crew tag, a goal and `SessionIdle`. The foreman starts one crew session, which inherits the tag, and receives the crew's idle event as a delivery turn. It pauses its subscription with a message. The run replies, sends the crew another turn while the subscription is paused, and resumes it. The next delivery makes the foreman call `Subscriptions_complete`, and the subscription reads Ended with GoalMet.
 
-22. MCP connector. A test MCP server with its own OAuth authorization server runs on the proof host and issues access tokens that expire within a minute. The run creates an OAuth connector for it, authorizes it and approves consent headlessly, as step 13 does through the service token, and lists it on the proof persona. A Claude Code turn calls one of its tools twice, the second call after the first access token expired, and both calls must answer. The step waits on a public https address for the test server on the proof host.
+21. MCP connector. A test MCP server with its own OAuth authorization server runs on the proof host and issues access tokens that expire within a minute. The run creates an OAuth connector for it, authorizes it and approves consent headlessly, as step 13 does through the service token, and lists it on the proof persona. A Claude Code turn calls one of its tools twice, the second call after the first access token expired, and both calls must answer. The step waits on a public https address for the test server on the proof host.
 
 ## Passing
 
