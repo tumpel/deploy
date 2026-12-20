@@ -2,13 +2,13 @@
 
 A release deploys the `dev` stage with two Cloudflare Workers Builds projects, both building the branch `main` of tumpel/deploy and both declared in `cloudflare-builds-bootstrap` (`infra/projects.auto.tfvars.json`). Neither GitHub nor the self-hosted runner holds a Cloudflare secret.
 
-- Infrastructure: the project `tumpel-infra` builds the Worker `tumpel-infra-dev`, which serves the proof model route `POST /proof-model/v1/chat/completions` on `proof-model.dev.tumpel.dev`. Its build command `npm run deploy:infra` checks out the commit named by `infra` in `release-pins.json`, installs its dependencies and runs [tumpel/infra](https://github.com/tumpel/infra)'s apply command. The apply writes the code deploy's outputs to `infra-outputs-<stage>.json` in the private R2 bucket `tumpel-builder-secrets` and records the applied commit as `infra_fingerprint`. The trigger deploys the proof Worker from that checkout with this command.
+- Infrastructure: the project `tumpel-infra` builds the Worker `tumpel-infra-dev`, which serves the proof model route `POST /proof-model/v1/chat/completions` on `proof-model.dev.tumpel.dev`. Its build command `npm run deploy:infra` checks out the commit named by `infra` in `release-pins.json`, installs its dependencies and runs [tumpel/infra](https://github.com/tumpel/infra)'s apply command. The apply writes the code deploy's outputs to `infra-outputs-<stage>.json` in the private R2 bucket `tumpel-builder-secrets` and records the applied commit as `infra_fingerprint`. No live `tumpel-infra-dev` Workers Build exists for `2d9ffbc7`. The active trigger still references `packages/infra-worker` in its deploy command and watch paths. See the [Workers Build workflow definition](https://github.com/mvhenten/cloudflare-builds-bootstrap/blob/main/infra/projects.auto.tfvars.json). The pinned checkout uses this deploy command.
 
   ```sh
   cd ".tmp/deploy/infra-$(node -p 'require("./release-pins.json").infra')" && npx wrangler deploy --config infra-worker/wrangler.jsonc
   ```
 
-  Watch `release-pins.json`, `package.json`, `npm-scripts/deploy-infra.mjs` and `npm-scripts/pinned-source.mjs` for changes.
+  The pinned-checkout trigger configuration watches `release-pins.json`, `package.json`, `npm-scripts/deploy-infra.mjs` and `npm-scripts/pinned-source.mjs` for changes.
 
 - Code: the project `tumpel` builds the Worker `tumpel-control-plane-dev` on every push to `main`. Its deploy command `npm run deploy:code` reads `infra-outputs-<stage>.json`, deploys the dashboard Worker with `API_ORIGIN`, applies D1 migrations, upserts the dashboard's OAuth client, deploys the control plane with `ACCESS_ISSUER`, `ACCESS_AUD`, `ACCESS_PROOF_COMMON_NAME`, `ISSUER_HOSTNAME`, `DASHBOARD_ORIGIN`, `API_ORIGIN`, `VAPID_PUBLIC_KEY` and `VAPID_SUBJECT` from that object.
 
