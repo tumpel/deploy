@@ -1,8 +1,6 @@
-.dev.vars
-.env
 .tmp/
 .wrangler/
-dist/
 node_modules/
-*.tfstate*
-.terraform/
+control-plane/
+dashboard/
+infra/

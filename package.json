@@ -1,27 +1,13 @@
 {
-  "name": "tumpel",
+  "name": "tumpel-deploy",
   "private": true,
   "type": "module",
   "engines": {
     "node": ">=22"
   },
-  "workspaces": [
-    "packages/*"
-  ],
   "scripts": {
-    "deploy:code": "node npm-scripts/deploy.mjs a0febfa5-2ef3-4593-a922-1a1c909e91f3",
-    "deploy:infra": "node npm-scripts/deploy-infra.mjs a0febfa5-2ef3-4593-a922-1a1c909e91f3",
     "release:rc": "node npm-scripts/assemble-rc.mjs",
-    "release:publish": "node npm-scripts/release-publish.mjs",
-    "lint": "biome check ."
+    "release:publish": "node npm-scripts/release-publish.mjs"
   },
-  "devDependencies": {
-    "@biomejs/biome": "^2.6.0",
-    "wrangler": "^4.166.0"
-  },
-  "license": "Apache-2.0",
-  "allowScripts": {
-    "esbuild@0.28.2": true,
-    "workerd@1.20261119.1": true
-  }
+  "license": "Apache-2.0"
 }

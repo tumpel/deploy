@@ -1,10 +1,7 @@
 #!/usr/bin/env node
 import { spawnSync } from "node:child_process";
-import { mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
-import { checkoutPinned, INFRA_REPOSITORY, installTofu, pinnedCommit } from "./pinned-source.mjs";
+import { readFileSync } from "node:fs";
+import { join, resolve } from "node:path";
 
 const API = "https://api.cloudflare.com/client/v4";
 const STAGE = process.env.TUMPEL_STAGE ?? "dev";
@@ -23,7 +20,7 @@ const HANDOFF_OUTPUTS = [
 const CONTROL_PLANE = "tumpel-control-plane";
 const DASHBOARD = "tumpel-dashboard";
 const RETIRED = ["cloudflare_dns_record.app", "cloudflare_workers_route.app", "cloudflare_dns_record.issuer"];
-const BUILD_VARIABLES = [
+const REQUIRED = [
   "CLOUDFLARE_TOFU_TOKEN",
   "TUMPEL_ACCOUNT_ID",
   "TFSTATE_ACCESS_KEY_ID",
@@ -37,19 +34,23 @@ const die = (message) => {
   process.exit(1);
 };
 
-const databaseId = process.argv[2] || die("usage: deploy-infra.mjs <D1 database id>");
+const [databaseId, infraDir] = process.argv.slice(2);
+if (!databaseId || !infraDir) die("usage: deploy-infra.mjs <D1 database id> <tumpel/infra checkout>");
 if (!/^[a-z][a-z0-9]{1,15}$/.test(STAGE)) die(`TUMPEL_STAGE ${STAGE} must be 2 to 16 lower-case letters and digits`);
-const missing = BUILD_VARIABLES.filter((name) => !process.env[name]);
+const missing = REQUIRED.filter((name) => !process.env[name]);
 if (missing.length > 0)
-  die(
-    `the Workers Builds trigger lacks the build variables ${missing.join(", ")}; cloudflare-builds-bootstrap sets them`,
-  );
+  die(`the release workflow lacks ${missing.join(", ")}; set the repository secrets of that name`);
 const token = process.env.CLOUDFLARE_TOFU_TOKEN;
 const accountId = process.env.TUMPEL_ACCOUNT_ID;
 
-const REPO_ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
-const pin = pinnedCommit("infra", die);
-const ROOT = checkoutPinned(INFRA_REPOSITORY, pin, join(mkdtempSync(join(tmpdir(), "infra-")), "infra"), die);
+const pin = JSON.parse(readFileSync("release-pins.json", "utf8")).infra;
+const ROOT = resolve(infraDir);
+const WRANGLER = resolve(
+  process.env.CONTROL_PLANE_DIR ?? die("CONTROL_PLANE_DIR is not set"),
+  "node_modules",
+  ".bin",
+  "wrangler",
+);
 
 const run = (command, args, { cwd = ROOT, env = process.env, capture = false, input } = {}) => {
   const result = spawnSync(command, args, {
@@ -102,7 +103,6 @@ const otp = (await cfGet(`/accounts/${accountId}/access/identity_providers`)).fi
 );
 if (!otp) die("the account has no One-time PIN login method; add it under Zero Trust, Settings, Authentication");
 
-const tofuBinary = await installTofu(mkdtempSync(join(tmpdir(), "tofu-")), die);
 const tofuEnv = {
   ...process.env,
   CLOUDFLARE_API_TOKEN: token,
@@ -116,7 +116,7 @@ const tofuEnv = {
   TF_VAR_approver_emails: process.env.TUMPEL_APPROVER_EMAILS,
   TF_VAR_bootstrap_api_token: process.env.TUMPEL_BOOTSTRAP_API_TOKEN,
 };
-const tofu = (args, options = {}) => run(tofuBinary, args, { env: tofuEnv, ...options });
+const tofu = (args, options = {}) => run("tofu", args, { env: tofuEnv, ...options });
 const wranglerEnv = {
   ...Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("WRANGLER_CI_"))),
   CLOUDFLARE_API_TOKEN: token,
@@ -160,7 +160,7 @@ if (handoff.d1_database_id !== databaseId)
   die(`the infra of ${STAGE} names D1 database ${handoff.d1_database_id}, not ${databaseId}`);
 
 if (await workerExists(CONTROL_PLANE)) {
-  run(join(REPO_ROOT, "node_modules", ".bin", "wrangler"), ["secret", "bulk", "--name", `${CONTROL_PLANE}-${STAGE}`], {
+  run(WRANGLER, ["secret", "bulk", "--name", `${CONTROL_PLANE}-${STAGE}`], {
     env: wranglerEnv,
     input: JSON.stringify(output("worker_secrets")),
   });

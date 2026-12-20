@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -15,22 +15,14 @@ const die = (message) => {
   process.exit(1);
 };
 
-const run = (command, args, timeout = 120_000, allowMainAdvance = false) => {
+const run = (command, args) => {
   const result = spawnSync(command, args, {
     cwd: ROOT,
     encoding: "utf8",
-    timeout,
+    timeout: 120_000,
     maxBuffer: Number.POSITIVE_INFINITY,
   });
   if (result.error) die(`${command} ${args[0]}: ${result.error.message}`);
-  if (
-    allowMainAdvance &&
-    result.status === 1 &&
-    /^!\t[^\t]+\t\[(?:remote )?rejected\] \((?:stale info|failed to update ref)\)$/m.test(
-      result.stdout,
-    )
-  )
-    return null;
   if (result.status !== 0) die(`${command} ${args.join(" ")} exited with ${result.status}: ${result.stderr.trim()}`);
   return result.stdout.trim();
 };
@@ -39,7 +31,10 @@ const api = (path) => JSON.parse(run("gh", ["api", path]));
 
 const identifiers = (version) => {
   const [core, pre] = version.split("-", 2);
-  return { core: core.split(".").map(Number), pre: pre === undefined ? [] : pre.split(".") };
+  return {
+    core: core.split(".").map(Number),
+    pre: pre === undefined ? [] : pre.split("."),
+  };
 };
 
 const compareIdentifier = (a, b) => {
@@ -129,7 +124,6 @@ const nextTag = () => {
 const main = () => {
   const dryRun = process.argv.includes("--dry-run");
   const pins = JSON.parse(readFileSync(PINS_PATH, "utf8"));
-  const stage = process.env.TUMPEL_STAGE ?? "dev";
   const SOURCES = {
     supervisor: (pinned) => latestRelease("tumpel/supervisor", pinned),
     cli: (pinned) => latestRelease("tumpel/cli", pinned),
@@ -161,54 +155,25 @@ const main = () => {
 
   if (tag === "") return;
   if (dryRun) {
-    console.log(`would push ${tag} and dispatch release.yml for ${stage}`);
-    if (changed.length > 0) console.log("would push the pin commit to main after release.yml succeeds");
+    console.log(
+      `would ${changed.length > 0 ? "push the pin commit to main, " : ""}push ${tag} and run release.yml for it`,
+    );
     return;
   }
-  run("git", ["checkout", "--detach"]);
   if (changed.length > 0) {
+    const base = run("git", ["rev-parse", "HEAD"]);
     writeFileSync(PINS_PATH, `${JSON.stringify(assembled, null, 2)}\n`);
     run("git", ["config", "user.name", "github-actions[bot]"]);
     run("git", ["config", "user.email", "41898282+github-actions[bot]@users.noreply.github.com"]);
     run("git", ["add", "release-pins.json"]);
     run("git", ["commit", "-m", `chore(release): pin the latest releases for ${tag}`]);
+    run("git", ["push", `--force-with-lease=refs/heads/main:${base}`, "origin", "HEAD:refs/heads/main"]);
   }
-  run("git", ["tag", tag]);
+  const sha = run("git", ["rev-parse", "HEAD"]);
+  run("git", ["tag", tag, sha]);
   run("git", ["push", "origin", `refs/tags/${tag}`]);
-  const { workflow_run_id: runId, html_url: runUrl } = JSON.parse(
-    run("gh", [
-      "api",
-      "repos/{owner}/{repo}/actions/workflows/release.yml/dispatches",
-      "-H",
-      "X-GitHub-Api-Version: 2022-11-28",
-      "-f",
-      `ref=${tag}`,
-      "-f",
-      `inputs[stage]=${stage}`,
-      "-F",
-      "return_run_details=true",
-    ]),
-  );
-  console.log(`waiting for ${runUrl} to publish current.json`);
-  run("gh", ["run", "watch", String(runId), "--exit-status", "--interval", "15"], 65 * 60_000);
-
-  if (changed.length > 0) {
-    const published = `refs/tags/${tag}`;
-    let previousMain;
-    while (true) {
-      run("git", ["fetch", "--no-tags", "origin", "refs/heads/main"]);
-      const currentMain = run("git", ["rev-parse", "FETCH_HEAD"]);
-      if (currentMain === previousMain) die("the pin push was rejected without an advance of main");
-      run("git", ["checkout", "--detach", currentMain]);
-      // Future releases must descend from the exact commit release.yml promoted.
-      run("git", ["merge", "--ff", "--no-edit", published]);
-      if (run("git", ["diff", "--name-only", published, "HEAD", "--", "release-pins.json"]) !== "")
-        die(`the merged pins do not match ${tag}`);
-      run("git", ["merge-base", "--is-ancestor", currentMain, "HEAD"]);
-      const lease = `--force-with-lease=refs/heads/main:${currentMain}`;
-      if (run("git", ["push", "--porcelain", lease, "origin", "HEAD:refs/heads/main"], 120_000, true) !== null) break;
-      previousMain = currentMain;
-    }
-  }
+  // The pushes use GITHUB_TOKEN, which starts no workflow, so assemble-rc.yml calls release.yml with this commit.
+  if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `sha=${sha}\n`);
+  console.log(`pushed ${tag} at ${sha}`);
 };
 if (process.argv[1] === fileURLToPath(import.meta.url)) main();

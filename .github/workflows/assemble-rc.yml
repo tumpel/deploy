@@ -11,7 +11,6 @@ on:
         type: boolean
 
 permissions:
-  actions: write
   contents: write
 
 concurrency:
@@ -22,7 +21,9 @@ concurrency:
 jobs:
   assemble:
     runs-on: ubuntu-latest
-    timeout-minutes: 75
+    timeout-minutes: 15
+    outputs:
+      sha: ${{ steps.assemble.outputs.sha }}
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
@@ -36,8 +37,15 @@ jobs:
           node-version: 24
           package-manager-cache: false
 
-      - name: Install the script dependencies
-        run: npm ci --prefer-offline --no-audit --no-fund
-
-      - name: Assemble the release
+      - id: assemble
+        name: Assemble the release
         run: npm run release:rc -- ${{ inputs.dry-run && '--dry-run' || '' }}
+
+  # GitHub starts no push workflow for the GITHUB_TOKEN pin push, so assembly runs the release once itself.
+  release:
+    needs: assemble
+    if: needs.assemble.outputs.sha != ''
+    uses: ./.github/workflows/release.yml
+    with:
+      ref: ${{ needs.assemble.outputs.sha }}
+    secrets: inherit
