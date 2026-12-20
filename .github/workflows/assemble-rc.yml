@@ -28,7 +28,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: main
+          ref: ${{ inputs.dry-run && github.sha || 'main' }}
           fetch-depth: 0
 
       - uses: actions/setup-node@v7
@@ -39,6 +39,5 @@ jobs:
       - name: Install the script dependencies
         run: npm ci --prefer-offline --no-audit --no-fund
 
-      - id: assemble
-        name: Assemble the release with optional candidate evidence
+      - name: Assemble the release
         run: npm run release:rc -- ${{ inputs.dry-run && '--dry-run' || '' }}

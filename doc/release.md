@@ -2,20 +2,6 @@
 
 A release puts tested component versions on the stage `dev`. Each component repository publishes its own releases. tumpel/deploy pins one version of each in `release-pins.json`, tags a release candidate (RC) and publishes it. `doc/deploy.md` covers the Workers Builds projects, the stage layout and bootstrap.
 
-## Candidate evidence
-
-The default release path accepts today's manual pin PRs and tag-based dashboard releases. Assembly, publication and code deployment log a notice when `release-candidate.json` is absent or carries no `clients` evidence. They retain the existing pin, publication and deployment order. Dashboard `0.9.0` and pages `0.7.0` remain independent dependencies. Assembly does not create candidate evidence from those dependencies alone.
-
-A candidate with `clients` evidence enables the strict path. Its frozen digest, stage, pins, exact client commits, protocol and checksums must match. Missing readiness, stale evidence, failed checks and authentication errors abort that path. They never select the default path.
-
-Strict publication verifies exact-SHA checks and fresh Tumpel-run CLI, supervisor and MCP readiness, including every online supervisor's version, before claiming the stage or changing `current.json`. It then publishes the manifest, reads back the stage's manifest and binary bytes, and writes the prepared receipt. A failed write releases the claim. A failed read-back or receipt write conditionally restores the old manifest and claim. A released claim, or a manifest that had no previous value, is stored as JSON null. Restoration uses [conditional R2 writes](https://developers.cloudflare.com/r2/api/s3/conditional-operations/). A failed restoration aborts and requires recovery of the same candidate before another release.
-
-The assembler tags and dispatches an evidenced candidate without waiting for its workflow. Successful tag publication advances main in the dependent promotion job, then advances the release branch. A failed release never reaches that job. Readiness polls observe at most ten times with nine sleeps of 1 through 256 seconds; publication completion uses the workflow dependency instead of a polling deadline.
-
-Every code entry reads the same optional candidate, including retries and manual pins. Strict activation requires the prepared receipt, stage ownership, matching infra fingerprint and fresh readiness. It deploys and verifies dashboard bytes before migrations and API activation. It rechecks evidence between mutations and records successful Worker activation. A pin change with mismatched candidate evidence fails.
-
-This repository consumes readiness records; it does not produce trusted client acknowledgements. The default path remains active while the current pipeline supplies no candidate client evidence. The strict path requires the matching readiness producer and candidate artifact together.
-
 ```mermaid
 flowchart LR
   C[component releases] --> A[assemble-rc]
@@ -41,7 +27,7 @@ Protocol, supervisor and cli run `release.yml` on every push to `main` that chan
 
 Control-plane and infra have no release workflow. Their `checks.yml` runs on every push to `main`, and assemble-rc pins the newest commit that passed. A pull request on tumpel/deploy can also set either pin by hand.
 
-assemble-rc moves `dashboard` to the newest passing `main` commit of tumpel/dashboard. The default code deploy builds the pinned commit and serves its `dist` from the dashboard Worker. An evidenced candidate keeps serving the tarball that tumpel/control-plane installs, until its evidence covers the pinned bytes. Otherwise the `@tumpel/dashboard` dependency in tumpel/control-plane does not decide what dev serves.
+assemble-rc moves `dashboard` to the newest passing `main` commit of tumpel/dashboard. The code deploy builds the pinned commit and serves its `dist` from the dashboard Worker.
 
 ## The tumpel-api crate
 
@@ -49,9 +35,9 @@ The RC run of protocol publishes `tumpel-api` at the RC version to crates.io wit
 
 ## Assembling a release candidate
 
-GitHub Actions starts `assemble-rc` on a `component-released` repository dispatch. The workflow runs `npm run release:rc`. To start assembly manually, open Actions, select assemble-rc and choose Run workflow. The control plane sends `component-released` after a successful `checks` run on `main` of control-plane, dashboard or infra, and after a successful `release` run on `main` of supervisor or CLI. With `dry-run`, the assembler prints the pin diff. It prints the next release tag or reports `no new RC`. It then exits before writing. GitHub Actions runs one assembly at a time. GitHub Actions queues up to 100 pending assembly runs. It cancels additional runs when the queue is full.
+GitHub Actions starts `assemble-rc` on a `component-released` repository dispatch. The workflow runs `npm run release:rc`. To start assembly manually, open Actions, select assemble-rc and choose Run workflow. The control plane sends `component-released` after a successful `checks` run on `main` of control-plane, dashboard or infra, and after a successful `release` run on `main` of supervisor or CLI. With `dry-run`, the assembler uses the selected ref and prints the pin diff. It prints the next release tag or reports `no new RC`. It then exits before writing. GitHub Actions runs one assembly at a time. GitHub Actions queues up to 100 pending assembly runs. It cancels additional runs when the queue is full.
 
-The default path picks the newest version of every key in `release-pins.json`:
+The assembler picks the newest version of every key in `release-pins.json`:
 
 - `supervisor` and `cli`: the newest release tagged `vX.Y.Z` or `vX.Y.Z-rc.N`, in semver order. It skips drafts and every other tag, such as `-main.N`.
 - `controlPlane`, `dashboard` and `infra`: the head commit of the newest successful `checks` run on a push to `main`, among the last 50 successful push runs.
@@ -72,7 +58,7 @@ The tag follows the highest release tag. `v0.2.50-rc.9` leads to `v0.2.50-rc.10`
 
 1. `layers` checks the bucket for each harness layer. It builds the missing ones with `npm run harness:layer` and uploads them. A harness the catalog installs from a Python wheel, such as Mistral Vibe, builds in the layer tree as a relocatable uv virtual environment with a uv-managed Python inside it. The build checks the wheel and `uv` against their pinned digests, makes the environment's links relative and points it at the layer's path under `/opt/harness`, packs the layer, then runs the harness's checks on a read-only copy unpacked from it. The build needs no root and no namespace.
 2. `publish` downloads the pinned supervisor and cli from their GitHub releases, checks each against its `.sha256` and writes `current.json`.
-3. `promote` runs on a tag only. An evidenced release first advances main after successful publication. It then pushes the tag's commit to the branch `release`, and a push that is no fast-forward fails. The default path skips candidate promotion and its dependency installation.
+3. After successful publication of a tag, `promote` fast-forwards the branch `release` to the tagged commit.
 
 `publish` refuses when:
 
@@ -87,7 +73,7 @@ A tag run writes the tag as `releaseVersion`. A manual run writes `0.0.0-` and t
 
 ## Workers Builds and the release branch
 
-The Workers Builds projects `tumpel` and `tumpel-infra` build the branch `main` of tumpel/deploy. `tumpel` builds on every push to `main`. `tumpel-infra` builds on a push that changes `release-pins.json`, `npm-scripts/deploy-infra.mjs` or `packages/infra-worker/`. The control plane, dashboard and infra deploy when a pin commit lands on `main`. In the default path those builds and `release.yml` run side by side. An evidenced candidate reaches main only after successful publication. No build reads the branch `release`.
+The Workers Builds projects `tumpel` and `tumpel-infra` build the branch `main` of tumpel/deploy. `tumpel` builds on every push to `main`. `tumpel-infra` builds on a push that changes `release-pins.json`, `npm-scripts/deploy-infra.mjs` or `packages/infra-worker/`. The control plane, dashboard and infra deploy when a pin commit lands on `main`. Those builds and `release.yml` run side by side. No build reads the branch `release`.
 
 ## Merge to dev
 
@@ -136,10 +122,9 @@ To move one component, a pull request edits its pin in `release-pins.json`. A co
 
 ## Known gaps
 
-1. Candidate evidence still freezes the dashboard tarball that tumpel/control-plane installs, not the `dashboard` pin.
-2. To deploy a protocol update to `dev`, update the protocol tarball URLs in the control-plane repository and deploy that commit.
-3. `dev` is the only stage.
-4. The default path writes `current.json` while Workers Builds deploys the Workers, in no fixed order. Strict ordering requires candidate client evidence and its trusted readiness producer.
-5. Workers Builds deploys every push to `main`. The branch `release` feeds nothing.
-6. `release.yml` never writes `rollback: true`.
-7. The default code path checks only the D1 database id in `infra-outputs-<stage>.json`. The strict path also checks `infra_fingerprint` against the candidate.
+1. To deploy a protocol update to `dev`, update the protocol tarball URLs in the control-plane repository and deploy that commit.
+2. `dev` is the only stage.
+3. Publication of `current.json` and deployment through Workers Builds run independently.
+4. Workers Builds deploys every push to `main`. The branch `release` feeds nothing.
+5. `release.yml` never writes `rollback: true`.
+6. The code deploy checks the D1 database id in `infra-outputs-<stage>.json`.
