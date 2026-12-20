@@ -15,7 +15,7 @@ const die = (message) => {
   process.exit(1);
 };
 
-const run = (command, args, timeout = 120_000) => {
+const run = (command, args, timeout = 120_000, allowMainAdvance = false) => {
   const result = spawnSync(command, args, {
     cwd: ROOT,
     encoding: "utf8",
@@ -23,6 +23,14 @@ const run = (command, args, timeout = 120_000) => {
     maxBuffer: Number.POSITIVE_INFINITY,
   });
   if (result.error) die(`${command} ${args[0]}: ${result.error.message}`);
+  if (
+    allowMainAdvance &&
+    result.status === 1 &&
+    /^!\t[^\t]+\t\[(?:remote )?rejected\] \((?:fetch first|non-fast-forward|failed to update ref)\)$/m.test(
+      result.stdout,
+    )
+  )
+    return null;
   if (result.status !== 0) die(`${command} ${args.join(" ")} exited with ${result.status}: ${result.stderr.trim()}`);
   return result.stdout.trim();
 };
@@ -184,6 +192,21 @@ const main = () => {
   console.log(`waiting for ${runUrl} to publish current.json`);
   run("gh", ["run", "watch", String(runId), "--exit-status", "--interval", "15"], 65 * 60_000);
 
-  if (changed.length > 0) run("git", ["push", "origin", "HEAD:refs/heads/main"]);
+  if (changed.length > 0) {
+    const published = `refs/tags/${tag}`;
+    let previousMain;
+    while (true) {
+      run("git", ["fetch", "--no-tags", "origin", "refs/heads/main"]);
+      const currentMain = run("git", ["rev-parse", "FETCH_HEAD"]);
+      if (currentMain === previousMain) die("the pin push was rejected without an advance of main");
+      run("git", ["checkout", "--detach", currentMain]);
+      // Future releases must descend from the exact commit release.yml promoted.
+      run("git", ["merge", "--ff", "--no-edit", published]);
+      if (run("git", ["diff", "--name-only", published, "HEAD", "--", "release-pins.json"]) !== "")
+        die(`the merged pins do not match ${tag}`);
+      if (run("git", ["push", "--porcelain", "origin", "HEAD:refs/heads/main"], 120_000, true) !== null) break;
+      previousMain = currentMain;
+    }
+  }
 };
 if (process.argv[1] === fileURLToPath(import.meta.url)) main();
