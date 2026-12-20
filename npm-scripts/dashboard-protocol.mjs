@@ -11,7 +11,10 @@ export const deployedProtocolBreaks = async (controlPlaneRoot, dashboardRoot) =>
   const manifest = read(dashboardRoot, "packages/dashboard/package.json");
   const lock = read(dashboardRoot, "package-lock.json");
   const packages = ["@tumpel/openapi", "@tumpel/schemas"].map((name) => {
-    const locked = lock.packages?.[`node_modules/${name}`];
+    const path =
+      [`packages/dashboard/node_modules/${name}`, `node_modules/${name}`].find((key) => lock.packages?.[key]) ??
+      `node_modules/${name}`;
+    const locked = lock.packages?.[path];
     if (
       typeof locked?.resolved !== "string" ||
       typeof locked.version !== "string" ||
@@ -19,10 +22,10 @@ export const deployedProtocolBreaks = async (controlPlaneRoot, dashboardRoot) =>
       manifest.devDependencies?.[name] !== locked.resolved
     )
       throw new Error(`Dashboard does not lock ${name} consistently; pin the release and run npm install.`);
-    const installed = read(dashboardRoot, `node_modules/${name}/package.json`);
+    const installed = read(dashboardRoot, `${path}/package.json`);
     if (installed.version !== locked.version)
       throw new Error(`Dashboard installed ${name} ${installed.version} instead of ${locked.version}; run npm ci.`);
-    return { name, version: locked.version };
+    return { name, version: locked.version, path };
   });
   if (packages[0].version !== packages[1].version)
     throw new Error(
@@ -33,7 +36,7 @@ export const deployedProtocolBreaks = async (controlPlaneRoot, dashboardRoot) =>
     dashboard: packages[0].version,
     served: served.version,
     breaks: protocolBreaks(
-      read(dashboardRoot, "node_modules/@tumpel/openapi/openapi.json"),
+      read(dashboardRoot, `${packages[0].path}/openapi.json`),
       read(controlPlaneRoot, "node_modules/@tumpel/openapi/openapi.json"),
     ),
   };
