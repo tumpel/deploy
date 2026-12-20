@@ -26,7 +26,7 @@ const run = (command, args, timeout = 120_000, allowMainAdvance = false) => {
   if (
     allowMainAdvance &&
     result.status === 1 &&
-    /^!\t[^\t]+\t\[(?:remote )?rejected\] \((?:fetch first|non-fast-forward|failed to update ref)\)$/m.test(
+    /^!\t[^\t]+\t\[(?:remote )?rejected\] \((?:stale info|failed to update ref)\)$/m.test(
       result.stdout,
     )
   )
@@ -204,7 +204,9 @@ const main = () => {
       run("git", ["merge", "--ff", "--no-edit", published]);
       if (run("git", ["diff", "--name-only", published, "HEAD", "--", "release-pins.json"]) !== "")
         die(`the merged pins do not match ${tag}`);
-      if (run("git", ["push", "--porcelain", "origin", "HEAD:refs/heads/main"], 120_000, true) !== null) break;
+      run("git", ["merge-base", "--is-ancestor", currentMain, "HEAD"]);
+      const lease = `--force-with-lease=refs/heads/main:${currentMain}`;
+      if (run("git", ["push", "--porcelain", lease, "origin", "HEAD:refs/heads/main"], 120_000, true) !== null) break;
       previousMain = currentMain;
     }
   }
