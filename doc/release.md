@@ -73,7 +73,7 @@ A tag run writes the tag as `releaseVersion`. A manual run writes `0.0.0-` and t
 
 ## Workers Builds and the release branch
 
-The Workers Builds projects `tumpel` and `tumpel-infra` build the branch `main` of tumpel/deploy. `tumpel` builds on every push to `main`. `tumpel-infra` builds on a push that changes `release-pins.json`, `npm-scripts/deploy-infra.mjs` or `packages/infra-worker/`. The control plane, dashboard and infra deploy when a pin commit lands on `main`. Those builds and `release.yml` run side by side. No build reads the branch `release`.
+The Workers Builds projects `tumpel` and `tumpel-infra` build the branch `main` of tumpel/deploy. `tumpel` builds on every push to `main`. `tumpel-infra` builds when a watched deploy file changes and deploys its proof Worker from the pinned infra checkout. See the Workers Builds settings in [Deploy](deploy.md). The control plane, dashboard and infra deploy when a pin commit lands on `main`. Those builds and `release.yml` run side by side. No build reads the branch `release`.
 
 ## Merge to dev
 

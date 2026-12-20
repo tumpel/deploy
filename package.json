@@ -5,9 +5,6 @@
   "engines": {
     "node": ">=22"
   },
-  "workspaces": [
-    "packages/*"
-  ],
   "scripts": {
     "lint": "biome check .",
     "fix": "biome check --write .",
