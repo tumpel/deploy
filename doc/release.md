@@ -132,7 +132,7 @@ To move one component, a pull request edits its pin in `release-pins.json`. A co
 
 ## End-to-end proof
 
-`npm run proof:e2e` proves a stage after a deploy (`doc/EDD/006-end-to-end-proof.md`). A person or an agent runs it by hand from a checkout, and no workflow runs it. It downloads the cli and the Amd64 supervisor that `current.json` names and checks their sha256. It signs in with the stage's Access service token and runs 20 steps, from Sign in to Trigger, on the KVM host that `TUMPEL_PROOF_HOST` names. It also needs `TUMPEL_PROOF_HOST_NETWORK_TARGETS`, `PROOF_GITHUB_TOKEN` and `~/.config/tumpel/cf-env`. `doc/deploy.md` lists the credential sources.
+`npm run proof:e2e` proves a stage after a deploy (`doc/EDD/006-end-to-end-proof.md`). A person or an agent runs it by hand from a checkout, and no workflow runs it. It downloads the cli and the Amd64 supervisor that `current.json` names and checks their sha256. It signs in with the stage's Access service token and runs 20 steps, from Sign in to Foreman, on the KVM host that `TUMPEL_PROOF_HOST` names. It also needs `TUMPEL_PROOF_HOST_NETWORK_TARGETS`, `PROOF_GITHUB_TOKEN` and `~/.config/tumpel/cf-env`. `doc/deploy.md` lists the credential sources.
 
 ## Known gaps
 
