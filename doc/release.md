@@ -95,7 +95,7 @@ The control plane serves it at `GET /v1/releases/current` without sign-in and ca
 
 A write of `current.json` raises an R2 event on the queue `tumpel-releases-<stage>`. The control plane consumes it and sends ReleasePublished to every Online host.
 
-A supervisor reads `/v1/releases/current` at each Welcome, on each ReleasePublished, and when the control plane refuses its channel protocol. It updates when the sha256 for its architecture differs from its own binary. On Welcome and ReleasePublished it refuses an older supervisor version unless the manifest carries `rollback: true`. It logs "older than the running ..., and is no rollback". It also refuses the same version with another binary. After a protocol refusal it installs the release without the version check. `doc/EDD/008-supervisor-self-update.md` covers the dry run, the swap and the trial.
+A supervisor reads `/v1/releases/current` at each Welcome, on each ReleasePublished, and when the control plane refuses its channel protocol. It updates when the sha256 for its architecture differs from its own binary. On Welcome and ReleasePublished it refuses an older supervisor version unless the manifest carries `rollback: true`. It logs "older than the running ..., and is no rollback". It also refuses the same version with another binary. After a protocol refusal it installs the release without the version check. [Supervisor self-update](https://github.com/tumpel/.github/blob/main/docs/008-supervisor-self-update.md) covers the dry run, the swap and the trial.
 
 ## Guest images
 
@@ -118,7 +118,7 @@ To move one component, a pull request edits its pin in `release-pins.json`. A co
 
 ## End-to-end proof
 
-`npm run proof:e2e` proves a stage after a deploy (`doc/EDD/006-end-to-end-proof.md`). A person or an agent runs it by hand from a checkout, and no workflow runs it. It downloads the cli and the Amd64 supervisor that `current.json` names and checks their sha256. It signs in with the stage's Access service token and runs 20 steps, from Sign in to Foreman, on the KVM host that `TUMPEL_PROOF_HOST` names. It also needs `TUMPEL_PROOF_HOST_NETWORK_TARGETS`, `PROOF_GITHUB_TOKEN` and `~/.config/tumpel/cf-env`. `doc/deploy.md` lists the credential sources.
+`npm run proof:e2e` proves a stage after a deploy ([End-to-end proof](https://github.com/tumpel/.github/blob/main/docs/006-end-to-end-proof.md)). A person or an agent runs it by hand from a checkout, and no workflow runs it. It downloads the cli and the Amd64 supervisor that `current.json` names and checks their sha256. It signs in with the stage's Access service token and runs 20 steps, from Sign in to Foreman, on the KVM host that `TUMPEL_PROOF_HOST` names. It also needs `TUMPEL_PROOF_HOST_NETWORK_TARGETS`, `PROOF_GITHUB_TOKEN` and `~/.config/tumpel/cf-env`. `doc/deploy.md` lists the credential sources.
 
 ## Known gaps
 
