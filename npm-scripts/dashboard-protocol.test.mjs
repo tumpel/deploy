@@ -93,4 +93,24 @@ test("the checked-out pair uses the pinned comparator and rejects response and p
   });
   write(dashboard, "node_modules/@tumpel/schemas/package.json", { version: oldVersion });
   await assert.rejects(deployedProtocolBreaks(controlPlane, dashboard), /pin both to one protocol release/);
+
+  write(dashboard, "packages/dashboard/package.json", {
+    devDependencies: { "@tumpel/openapi": openapiUrl, "@tumpel/schemas": schemasUrl },
+  });
+  write(dashboard, "package-lock.json", {
+    packages: {
+      "packages/dashboard/node_modules/@tumpel/openapi": { version, resolved: openapiUrl, integrity: "sha512-openapi" },
+      "node_modules/@tumpel/schemas": { version, resolved: schemasUrl, integrity: "sha512-schemas" },
+    },
+  });
+  write(dashboard, "node_modules/@tumpel/schemas/package.json", { version });
+  rmSync(join(dashboard, "node_modules/@tumpel/openapi"), { recursive: true });
+  write(dashboard, "packages/dashboard/node_modules/@tumpel/openapi/package.json", { version });
+  write(dashboard, "packages/dashboard/node_modules/@tumpel/openapi/openapi.json", pinnedSpec);
+  write(controlPlane, "node_modules/@tumpel/openapi/openapi.json", pinnedSpec);
+  assert.deepEqual(await deployedProtocolBreaks(controlPlane, dashboard), {
+    dashboard: version,
+    served: "2.0.0-rc.16",
+    breaks: [],
+  });
 });
