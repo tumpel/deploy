@@ -17,7 +17,12 @@ const die = (message) => {
 };
 
 const run = (command, args) => {
-  const result = spawnSync(command, args, { cwd: ROOT, encoding: "utf8", timeout: 120_000 });
+  const result = spawnSync(command, args, {
+    cwd: ROOT,
+    encoding: "utf8",
+    timeout: 120_000,
+    maxBuffer: Number.POSITIVE_INFINITY,
+  });
   if (result.error) die(`${command} ${args[0]}: ${result.error.message}`);
   if (result.status !== 0) die(`${command} ${args.join(" ")} exited with ${result.status}: ${result.stderr.trim()}`);
   return result.stdout.trim();
