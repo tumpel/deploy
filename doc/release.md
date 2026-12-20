@@ -6,7 +6,7 @@
 
 The control plane sends a `component-released` dispatch after successful component workflows. `assemble-rc.yml` runs `npm run release:rc` and picks the newest supervisor and CLI releases and the newest successful `checks` commits on `main` of control-plane, infra and dashboard. Assembly refuses a control-plane channel floor above the proposed supervisor's channel version.
 
-When the pins change, assembly commits them to `main`. It tags the next RC and starts `release.yml`. If the pins already match and the commit already has a release tag, assembly stops. To preview assembly, select **Actions → assemble-rc → Run workflow** and enable **dry-run**. This prints the pin diff and proposed tag.
+When the pins change, assembly commits them locally. It pushes the next RC tag and dispatches `release.yml` for that tag. After the dispatched run succeeds, assembly pushes the pin commit to `main`, triggering Workers Builds. If the pins already match and the commit already has a release tag, assembly stops. To preview assembly, select **Actions → assemble-rc → Run workflow** and enable **dry-run**. This prints the pin diff, proposed tag and planned release steps.
 
 ## Publish the manifest
 

@@ -22,7 +22,7 @@ concurrency:
 jobs:
   assemble:
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    timeout-minutes: 75
     env:
       GH_TOKEN: ${{ github.token }}
     steps:

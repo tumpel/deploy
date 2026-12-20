@@ -15,11 +15,11 @@ const die = (message) => {
   process.exit(1);
 };
 
-const run = (command, args) => {
+const run = (command, args, timeout = 120_000) => {
   const result = spawnSync(command, args, {
     cwd: ROOT,
     encoding: "utf8",
-    timeout: 120_000,
+    timeout,
     maxBuffer: Number.POSITIVE_INFINITY,
   });
   if (result.error) die(`${command} ${args[0]}: ${result.error.message}`);
@@ -151,7 +151,12 @@ const main = () => {
     tag === "" ? `no new RC: the pins are current and HEAD carries a release tag` : `RC ${tag} follows ${last}`,
   );
 
-  if (dryRun || tag === "") process.exit(0);
+  if (tag === "") return;
+  if (dryRun) {
+    console.log(`would push ${tag} and dispatch release.yml for ${stage}`);
+    if (changed.length > 0) console.log("would push the pin commit to main after release.yml succeeds");
+    return;
+  }
   run("git", ["checkout", "--detach"]);
   if (changed.length > 0) {
     writeFileSync(PINS_PATH, `${JSON.stringify(assembled, null, 2)}\n`);
@@ -160,9 +165,25 @@ const main = () => {
     run("git", ["add", "release-pins.json"]);
     run("git", ["commit", "-m", `chore(release): pin the latest releases for ${tag}`]);
   }
-  run("git", ["push", "origin", "HEAD:refs/heads/main"]);
   run("git", ["tag", tag]);
   run("git", ["push", "origin", `refs/tags/${tag}`]);
-  run("gh", ["workflow", "run", "release.yml", "--ref", tag, "-f", `stage=${stage}`]);
+  const { workflow_run_id: runId, html_url: runUrl } = JSON.parse(
+    run("gh", [
+      "api",
+      "repos/{owner}/{repo}/actions/workflows/release.yml/dispatches",
+      "-H",
+      "X-GitHub-Api-Version: 2022-11-28",
+      "-f",
+      `ref=${tag}`,
+      "-f",
+      `inputs[stage]=${stage}`,
+      "-F",
+      "return_run_details=true",
+    ]),
+  );
+  console.log(`waiting for ${runUrl} to publish current.json`);
+  run("gh", ["run", "watch", String(runId), "--exit-status", "--interval", "15"], 65 * 60_000);
+
+  if (changed.length > 0) run("git", ["push", "origin", "HEAD:refs/heads/main"]);
 };
 if (process.argv[1] === fileURLToPath(import.meta.url)) main();
