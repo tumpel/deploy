@@ -15,8 +15,13 @@ const controlPlanePin = pinnedCommit("controlPlane", die);
 const dashboardPin = pinnedCommit("dashboard", die);
 const root = mkdtempSync(join(tmpdir(), "deploy-"));
 const controlPlane = checkoutPinned(CONTROL_PLANE_REPOSITORY, controlPlanePin, join(root, "control-plane"), die);
-const dashboard = checkoutPinned("https://github.com/tumpel/dashboard.git", dashboardPin, join(root, "dashboard"), die);
+const dashboardCheckout = checkoutPinned(
+  "https://github.com/tumpel/dashboard.git",
+  dashboardPin,
+  join(root, "dashboard"),
+  die,
+);
 
 const run = (args) => execFileSync("npm", args, { cwd: controlPlane, stdio: "inherit", timeout: 600_000 });
 run(["ci", "--no-audit", "--no-fund"]);
-run(["run", "deploy", "--", databaseId, dashboard]);
+run(["run", "deploy", "--", databaseId, dashboardCheckout]);
