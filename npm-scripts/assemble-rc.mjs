@@ -129,13 +129,11 @@ const nextTag = () => {
 const main = () => {
   const dryRun = process.argv.includes("--dry-run");
   const pins = JSON.parse(readFileSync(PINS_PATH, "utf8"));
-  const stage = process.env.TUMPEL_STAGE ?? "dev";
   const SOURCES = {
     supervisor: (pinned) => latestRelease("tumpel/supervisor", pinned),
     cli: (pinned) => latestRelease("tumpel/cli", pinned),
     controlPlane: (pinned) => latestCheckedCommit("tumpel/control-plane", pinned),
     dashboard: (pinned) => latestCheckedCommit("tumpel/dashboard", pinned),
-    infra: (pinned) => latestCheckedCommit("tumpel/infra", pinned),
   };
   const unknown = Object.keys(pins).filter((name) => !(name in SOURCES));
   if (unknown.length > 0)
@@ -161,7 +159,7 @@ const main = () => {
 
   if (tag === "") return;
   if (dryRun) {
-    console.log(`would push ${tag} and dispatch release.yml for ${stage}`);
+    console.log(`would push ${tag} and dispatch release.yml`);
     if (changed.length > 0) console.log("would push the pin commit to main after release.yml succeeds");
     return;
   }
@@ -183,8 +181,6 @@ const main = () => {
       "X-GitHub-Api-Version: 2022-11-28",
       "-f",
       `ref=${tag}`,
-      "-f",
-      `inputs[stage]=${stage}`,
       "-F",
       "return_run_details=true",
     ]),

@@ -1,7 +1,9 @@
 #!/usr/bin/env node
-import { execFileSync, spawnSync } from "node:child_process";
-import { basename } from "node:path";
-import { controlPlanePackage, controlPlanePin } from "./control-plane-source.mjs";
+import { spawnSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { basename, join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 import {
   CLI_REPOSITORY,
   cliAsset,
@@ -37,6 +39,12 @@ const stage = process.env.TUMPEL_STAGE || "dev";
 const bucket = `tumpel-releases-${stage}`;
 const accountId = required("CLOUDFLARE_ACCOUNT_ID");
 const token = required("CLOUDFLARE_API_TOKEN");
+const controlPlane = resolve(required("CONTROL_PLANE_DIR"));
+const controlPlanePin = JSON.parse(readFileSync("release-pins.json", "utf8")).controlPlane;
+const checkedOut = spawnSync("git", ["rev-parse", "HEAD"], { cwd: controlPlane, encoding: "utf8" }).stdout?.trim();
+if (checkedOut !== controlPlanePin) die(`${controlPlane} holds ${checkedOut}, not the pinned control plane ${controlPlanePin}`);
+const objectUrl = (key) =>
+  `https://api.cloudflare.com/client/v4/accounts/${accountId}/r2/buckets/${bucket}/objects/${key}`;
 const {
   ChannelProtocol,
   GuestProtocol,
@@ -44,13 +52,16 @@ const {
   ReleaseHarnessLayerSchema,
   ReleaseManifestSchema,
   SupervisorReleaseSchema,
-} = await controlPlanePackage("@tumpel/schemas");
+} = await import(
+  pathToFileURL(createRequire(join(controlPlane, "packages", "control-plane", "package.json")).resolve("@tumpel/schemas"))
+    .href
+);
 
 const readJson = async (key) => {
-  const response = await fetch(
-    `https://api.cloudflare.com/client/v4/accounts/${accountId}/r2/buckets/${bucket}/objects/${key}`,
-    { headers: { authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(30_000) },
-  );
+  const response = await fetch(objectUrl(key), {
+    headers: { authorization: `Bearer ${token}` },
+    signal: AbortSignal.timeout(30_000),
+  });
   if (response.status === 404) return undefined;
   if (!response.ok) die(`GET ${bucket}/${key} answered ${response.status}: ${await response.text()}`);
   return response.json();
@@ -180,22 +191,13 @@ const manifest = ReleaseManifestSchema.parse({
   harnessLayers,
   bases,
 });
-execFileSync(
-  "wrangler",
-  [
-    "r2",
-    "object",
-    "put",
-    `${bucket}/${CURRENT}`,
-    "--remote",
-    "--pipe",
-    "--content-type",
-    "application/json",
-    "--cache-control",
-    "no-cache",
-  ],
-  { input: `${JSON.stringify(manifest, null, 2)}\n`, stdio: ["pipe", "inherit", "inherit"] },
-);
+const put = await fetch(objectUrl(CURRENT), {
+  method: "PUT",
+  headers: { authorization: `Bearer ${token}`, "content-type": "application/json", "cache-control": "no-cache" },
+  body: `${JSON.stringify(manifest, null, 2)}\n`,
+  signal: AbortSignal.timeout(30_000),
+});
+if (!put.ok) die(`PUT ${bucket}/${CURRENT} answered ${put.status}: ${await put.text()}`);
 console.log(
   `published ${bucket}/${CURRENT} for ${releaseVersion} with supervisor ${pins.supervisor}, CLI ${pins.cli} and the images of ${imageReleaseVersion}`,
 );

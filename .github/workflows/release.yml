@@ -4,47 +4,73 @@ on:
   push:
     tags: ["v*"]
   workflow_dispatch:
-    inputs:
-      stage:
-        description: Stage whose releases bucket receives the release
-        default: dev
-        type: string
 
 permissions:
   contents: read
 
 env:
-  TUMPEL_STAGE: ${{ inputs.stage || 'dev' }}
-  BUILD_ARM64: "false"
+  TUMPEL_STAGE: dev
+  D1_DATABASE_ID: a0febfa5-2ef3-4593-a922-1a1c909e91f3
 
 jobs:
-  publish:
+  release:
     runs-on: ubuntu-latest
     timeout-minutes: 50
     concurrency:
-      group: release-publish-${{ inputs.stage || 'dev' }}
+      group: release-dev
       cancel-in-progress: false
+    env:
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
+      - id: pins
+        name: Read the pinned commits
+        run: |
+          echo "controlPlane=$(jq -r .controlPlane release-pins.json)" >> "$GITHUB_OUTPUT"
+          echo "dashboard=$(jq -r .dashboard release-pins.json)" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@v7
+        with:
+          repository: tumpel/control-plane
+          ref: ${{ steps.pins.outputs.controlPlane }}
+          path: control-plane
+
+      - uses: actions/checkout@v7
+        with:
+          repository: tumpel/dashboard
+          ref: ${{ steps.pins.outputs.dashboard }}
+          path: dashboard
+
       - uses: actions/setup-node@v7
         with:
-          node-version: 24
+          node-version: 22
           package-manager-cache: false
 
-      - name: Install npm workspaces
-        run: npm ci --prefer-offline --no-audit --no-fund
+      - name: Install the control plane
+        working-directory: control-plane
+        run: npm ci --no-audit --no-fund
+
+      - name: Deploy tumpel-infra-dev
+        run: control-plane/node_modules/.bin/wrangler deploy --config packages/infra-worker/wrangler.jsonc
+
+      - name: Deploy tumpel-control-plane-dev and tumpel-dashboard-dev
+        working-directory: control-plane
+        env:
+          CLOUDFLARE_TOFU_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          TUMPEL_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npm run deploy -- "$D1_DATABASE_ID" ../dashboard
 
       - name: Publish current.json
         env:
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CONTROL_PLANE_DIR: control-plane
         run: npm run release:publish -- manifest
 
   promote:
-    needs: publish
+    needs: release
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     timeout-minutes: 5

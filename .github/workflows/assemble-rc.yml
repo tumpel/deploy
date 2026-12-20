@@ -36,8 +36,5 @@ jobs:
           node-version: 24
           package-manager-cache: false
 
-      - name: Install the script dependencies
-        run: npm ci --prefer-offline --no-audit --no-fund
-
       - name: Assemble the release
         run: npm run release:rc -- ${{ inputs.dry-run && '--dry-run' || '' }}
