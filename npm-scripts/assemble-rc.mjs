@@ -1,10 +1,8 @@
 import { spawnSync } from "node:child_process";
-import { appendFileSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { candidateSource } from "./candidate-source.mjs";
-import { candidateFor, checkedCandidate, exactChecks, readCandidate } from "./rollout.mjs";
 
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 const PINS_PATH = join(ROOT, "release-pins.json");
@@ -72,22 +70,16 @@ export const latestRelease = (repository, pinned, runCommand = run) => {
   return latest;
 };
 
-export const latestCheckedCommit = async (repository, pinned, github, candidate, clock) => {
+export const latestCheckedCommit = (repository, pinned) => {
   if (!SHA.test(pinned)) die("The pinned commit is invalid; pin a full commit SHA.");
-  let sha;
-  if (candidate) {
-    ({ sha } = await github(`/repos/${repository}/commits/main`));
-    await exactChecks(repository, sha, github, clock);
-  } else {
-    const { workflow_runs: runs } = await github(
-      `/repos/${repository}/actions/runs?branch=main&event=push&status=success&per_page=50`,
-    );
-    sha = runs.find((run) => run.name === "checks")?.head_sha;
-    if (sha === undefined) die(`${repository} has no main commit whose checks passed`);
-  }
-  const { status } = await github(`/repos/${repository}/compare/${pinned}...${sha}`);
+  const { workflow_runs: runs } = api(
+    `repos/${repository}/actions/runs?branch=main&event=push&status=success&per_page=50`,
+  );
+  const sha = runs.find((run) => run.name === "checks")?.head_sha;
+  if (sha === undefined) die(`${repository} has no main commit whose checks passed`);
+  const { status } = api(`repos/${repository}/compare/${pinned}...${sha}`);
   if (status !== "ahead" && status !== "identical")
-    die("The candidate regresses a commit pin; merge the component history first.");
+    die(`The newest passing commit for ${repository} regresses its pin; merge the component history first.`);
   return sha;
 };
 
@@ -121,57 +113,27 @@ const nextTag = () => {
     .sort((a, b) => compareVersions(a.slice(1), b.slice(1)));
   const last = tags.at(-1);
   if (last === undefined) die("the repository holds no vX.Y.Z or vX.Y.Z-rc.N tag to continue from");
-  const [, major, minor, patch, candidate] = RELEASE_TAG.exec(last);
-  if (candidate !== undefined) return { last, next: `v${major}.${minor}.${patch}-rc.${Number(candidate) + 1}` };
+  const [, major, minor, patch, rc] = RELEASE_TAG.exec(last);
+  if (rc !== undefined) return { last, next: `v${major}.${minor}.${patch}-rc.${Number(rc) + 1}` };
   return { last, next: `v${major}.${minor}.${Number(patch) + 1}-rc.1` };
 };
 
-export const assembleCandidate = async (candidate, { tag, publish, advance, notice = console.log }) => {
-  if (candidate === undefined) {
-    notice(
-      "::notice::Candidate client evidence is absent; advancing pins before starting the existing release workflow.",
-    );
-    await advance();
-  } else {
-    checkedCandidate(candidate);
-  }
-  await tag();
-  await publish();
-};
-
-export const advancePublishedCandidate = async (candidate, advance) => {
-  if (candidate === undefined) return;
-  checkedCandidate(candidate);
-  await advance();
-};
-
-const main = async () => {
+const main = () => {
   const dryRun = process.argv.includes("--dry-run");
   const pins = JSON.parse(readFileSync(PINS_PATH, "utf8"));
   const stage = process.env.TUMPEL_STAGE ?? "dev";
-  const input = readCandidate(join(ROOT, "release-candidate.json"));
-  const candidate = candidateFor(input, input?.pins ?? pins, stage);
-  if (process.argv.includes("--published")) {
-    await advancePublishedCandidate(candidateFor(input, pins, stage), async () =>
-      run("git", ["push", "origin", "HEAD:refs/heads/main"]),
-    );
-    return;
-  }
-  const github = async (path) => api(path.slice(1));
   const SOURCES = {
     supervisor: (pinned) => latestRelease("tumpel/supervisor", pinned),
     cli: (pinned) => latestRelease("tumpel/cli", pinned),
-    controlPlane: (pinned) => latestCheckedCommit("tumpel/control-plane", pinned, github, candidate),
-    dashboard: (pinned) => latestCheckedCommit("tumpel/dashboard", pinned, github, candidate),
-    infra: (pinned) => latestCheckedCommit("tumpel/infra", pinned, github, candidate),
+    controlPlane: (pinned) => latestCheckedCommit("tumpel/control-plane", pinned),
+    dashboard: (pinned) => latestCheckedCommit("tumpel/dashboard", pinned),
+    infra: (pinned) => latestCheckedCommit("tumpel/infra", pinned),
   };
   const unknown = Object.keys(pins).filter((name) => !(name in SOURCES));
   if (unknown.length > 0)
     die(`release-pins.json names ${unknown.join(", ")}, which this script has no release source for`);
 
-  const assembled = Object.fromEntries(
-    await Promise.all(Object.entries(pins).map(async ([name, pinned]) => [name, await SOURCES[name](pinned)])),
-  );
+  const assembled = Object.fromEntries(Object.entries(pins).map(([name, pinned]) => [name, SOURCES[name](pinned)]));
   const changed = Object.keys(pins).filter((name) => assembled[name] !== pins[name]);
   for (const name of Object.keys(pins))
     console.log(
@@ -190,12 +152,6 @@ const main = async () => {
   );
 
   if (dryRun || tag === "") process.exit(0);
-  if (candidate) {
-    candidateFor(candidate, assembled, stage);
-    const source = await candidateSource({ pins: assembled, stage, github, clock: { now: () => candidate.createdAt } });
-    if (source.candidateId !== candidate.candidateId)
-      die("The published source differs from candidate evidence; assemble matching evidence before continuing.");
-  }
   run("git", ["checkout", "--detach"]);
   if (changed.length > 0) {
     writeFileSync(PINS_PATH, `${JSON.stringify(assembled, null, 2)}\n`);
@@ -204,16 +160,9 @@ const main = async () => {
     run("git", ["add", "release-pins.json"]);
     run("git", ["commit", "-m", `chore(release): pin the latest releases for ${tag}`]);
   }
-  await assembleCandidate(candidate, {
-    tag: async () => {
-      run("git", ["tag", tag]);
-      run("git", ["push", "origin", `refs/tags/${tag}`]);
-    },
-    publish: async () => {
-      run("gh", ["workflow", "run", "release.yml", "--ref", tag, "-f", `stage=${stage}`]);
-    },
-    advance: async () => run("git", ["push", "origin", "HEAD:refs/heads/main"]),
-  });
-  if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `tag=\n`);
+  run("git", ["push", "origin", "HEAD:refs/heads/main"]);
+  run("git", ["tag", tag]);
+  run("git", ["push", "origin", `refs/tags/${tag}`]);
+  run("gh", ["workflow", "run", "release.yml", "--ref", tag, "-f", `stage=${stage}`]);
 };
-if (process.argv[1] === fileURLToPath(import.meta.url)) await main();
+if (process.argv[1] === fileURLToPath(import.meta.url)) main();
