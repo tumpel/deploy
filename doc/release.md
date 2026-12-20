@@ -83,7 +83,7 @@ The tag follows the highest release tag. `v0.2.50-rc.9` leads to `v0.2.50-rc.10`
 5. A harness has no layer for an enabled architecture.
 6. The commit is an ancestor of the commit `current.json` holds. A tag run fails with "tag a newer commit". A manual run leaves `current.json` unchanged.
 
-A tag run writes the tag as `releaseVersion`. A manual run writes `0.0.0-` and the first 12 characters of the commit. Runs on one stage queue, and a newer run never cancels a running one. The token `tumpel-releases-upload-<stage>` writes the bucket. `TUMPEL_REPOSITORY=tumpel/deploy npm run release:secrets` sets the workflow secrets `CLOUDFLARE_ACCOUNT_ID`, `R2_RELEASES_ACCESS_KEY_ID` and `R2_RELEASES_SECRET_ACCESS_KEY` from the tofu outputs.
+A tag run writes the tag as `releaseVersion`. A manual run writes `0.0.0-` and the first 12 characters of the commit. Runs on one stage queue, and a newer run never cancels a running one. The token `tumpel-releases-upload-<stage>` writes the bucket. The workflow reads `CLOUDFLARE_ACCOUNT_ID`, `R2_RELEASES_ACCESS_KEY_ID` and `R2_RELEASES_SECRET_ACCESS_KEY` from repository secrets.
 
 ## Workers Builds and the release branch
 

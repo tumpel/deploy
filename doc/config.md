@@ -70,6 +70,5 @@ tumpel host set-labels <hostId> gpu
 
 1. `tumpel login --endpoint <stage origin>`, such as `https://api.dev.tumpel.dev`.
 2. Open the URL it prints in a browser and approve the code.
-3. `npm run tenant:apply -- doc/personas/tumpel-dev.json`
-
-`tenant:apply` reads the subscription token and its expiry from `~/.claude/.credentials.json` and the GitHub token from `gh auth token`, in process. It passes them to `tumpel config apply` through the environment only, so a rerun rotates the values. `TUMPEL_CREDENTIAL=dotfiles:<key name>` with `TUMPEL_CREDENTIAL_EXPIRES_AT` reads the token from dotfiles instead. Export any other secret the file names first. `--endpoint <url>` overrides the control plane the CLI env file names; it must be the control plane the CLI signed in to.
+3. Set `TUMPEL_DEV_CLAUDE_CODE_OAUTH_TOKEN`, `TUMPEL_DEV_CLAUDE_CODE_OAUTH_TOKEN_EXPIRES_AT` and `TUMPEL_DEV_GITHUB_TOKEN` in the environment.
+4. Run `tumpel config apply doc/personas/tumpel-dev.json`.
