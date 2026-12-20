@@ -135,7 +135,8 @@ const layerKey = `layer-lists/${controlPlanePin}.json`;
 const layerList = await readJson(layerKey);
 if (layerList === undefined)
   die(
-    `${bucket}/${layerKey} does not exist; the control-plane layers workflow must publish the list for ${controlPlanePin}`,
+    `Missing pinned control-plane layer list at ${bucket}/${layerKey}. ` +
+      `Ask ops to run the layer producer for commit ${controlPlanePin}, publish the list and its referenced layers to ${bucket}, and then rerun the release workflow.`,
   );
 const { commit: layerCommit, harnessLayers: publishedLayers } = ReleaseManifestSchema.pick({ commit: true })
   .extend({ harnessLayers: ReleaseHarnessLayerSchema.array() })
