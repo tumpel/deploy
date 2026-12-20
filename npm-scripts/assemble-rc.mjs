@@ -129,7 +129,6 @@ const main = () => {
     cli: (pinned) => latestRelease("tumpel/cli", pinned),
     controlPlane: (pinned) => latestCheckedCommit("tumpel/control-plane", pinned),
     dashboard: (pinned) => latestCheckedCommit("tumpel/dashboard", pinned),
-    infra: (pinned) => latestCheckedCommit("tumpel/infra", pinned),
   };
   const unknown = Object.keys(pins).filter((name) => !(name in SOURCES));
   if (unknown.length > 0)
