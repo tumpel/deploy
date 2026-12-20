@@ -2,7 +2,6 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { SupervisorReleaseSchema } from "@tumpel/schemas";
 
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 export const PINS_PATH = join(ROOT, "release-pins.json");
@@ -17,29 +16,12 @@ const MACHINES = { Amd64: "x86_64", Arm64: "aarch64" };
 
 export const supervisorAsset = (architecture) => `tumpel-supervisor-${MACHINES[architecture]}-linux`;
 
-export const guestAsset = (architecture) => `tumpel-guest-${MACHINES[architecture]}-linux`;
-
 export const cliAsset = (architecture) => `tumpel-${MACHINES[architecture]}-linux`;
 
 export const releaseAssetUrl = (repository, version, asset) =>
   `https://github.com/${repository}/releases/download/v${version}/${asset}`;
 
 export const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
-
-export const currentRelease = async (endpoint, stage) => {
-  const url = `${endpoint}/v1/releases/current`;
-  const response = await fetch(url);
-  if (!response.ok)
-    throw new Error(`GET ${url} answered ${response.status}: ${await response.text()}; publish a release to ${stage}`);
-  const { controlPlanePackage } = await import("./control-plane-source.mjs");
-  const { ReleaseManifestSchema } = await controlPlanePackage("@tumpel/schemas");
-  const parsed = ReleaseManifestSchema.safeParse(await response.json());
-  if (parsed.success) return parsed.data;
-  const issues = parsed.error.issues.map((issue) => `${issue.path.join(".")}: ${issue.message}`).join("; ");
-  throw new Error(
-    `GET ${url} answered a release this checkout cannot read (${issues}); ${stage} has not published a release with downloadUrl yet, so merge to main or push a v* tag to publish one, then try again`,
-  );
-};
 
 export const cached = (path, digest) => existsSync(path) && sha256(readFileSync(path)) === digest;
 
@@ -52,19 +34,6 @@ export const fetchVerified = async (url, digest, path, fix, headers = {}) => {
   mkdirSync(join(path, ".."), { recursive: true });
   writeFileSync(path, body, { mode: 0o755 });
   return path;
-};
-
-export const downloadRelease = async ({ endpoint, stage, release, kind, entries, architecture, dir }) => {
-  const entry = entries.find((each) => each.architecture === architecture);
-  if (!entry) throw new Error(`release ${release.releaseVersion} on ${stage} carries no ${kind} for ${architecture}`);
-  const path = join(dir, `${kind}-${architecture.toLowerCase()}-${entry.sha256}`);
-  if (cached(path, entry.sha256)) return path;
-  return fetchVerified(
-    `${endpoint}/v1/releases/${kind}/${architecture}`,
-    entry.sha256,
-    path,
-    `release ${release.releaseVersion} names ${entry.sha256}; publish the release again with the release workflow`,
-  );
 };
 
 const checkedPin = (name, repository, version, stage) => {
@@ -102,10 +71,10 @@ export const downloadAsset = async (repository, version, asset, cacheDir) => {
   return { url, path, digest, sizeBytes: statSync(path).size };
 };
 
-export const supervisorRelease = async (version) => {
+export const supervisorRelease = async (version, schema) => {
   const url = releaseAssetUrl(SUPERVISOR_REPOSITORY, version, "release.json");
   const fix = `pin a release of ${SUPERVISOR_REPOSITORY} in ${PINS_PATH} that attaches release.json`;
-  const release = SupervisorReleaseSchema.parse(await (await fetched(url, fix)).json());
+  const release = schema.parse(await (await fetched(url, fix)).json());
   if (release.supervisorVersion !== version)
     throw new Error(`${url} names supervisor ${release.supervisorVersion}, not ${version}; ${fix}`);
   return release;
@@ -127,7 +96,7 @@ export const supervisorRefusal = (release, channel, guest, imageGuestProtocolVer
     imageGuestProtocolVersion < release.guestProtocolOldest ||
     imageGuestProtocolVersion > release.guestProtocolVersion
   )
-    return `${pinned} speaks guest protocol ${release.guestProtocolOldest} to ${release.guestProtocolVersion}, and the guests of the image release speak ${imageGuestProtocolVersion}; ${fix}, or push a tag images-vX.Y.Z to publish matching images`;
+    return `${pinned} speaks guest protocol ${release.guestProtocolOldest} to ${release.guestProtocolVersion}, and the guests of the image release speak ${imageGuestProtocolVersion}; ${fix}, or publish matching images from tumpel/control-plane`;
   if (
     antigravity &&
     (release.channelProtocolVersion < ANTIGRAVITY_CHANNEL ||
@@ -136,14 +105,4 @@ export const supervisorRefusal = (release, channel, guest, imageGuestProtocolVer
   )
     return `the pinned control plane lists Antigravity, which needs channel protocol ${ANTIGRAVITY_CHANNEL} and guest protocol ${ANTIGRAVITY_GUEST}, and ${pinned} speaks channel ${release.channelProtocolVersion} and guest ${release.guestProtocolOldest} to ${release.guestProtocolVersion}; ${fix}`;
   return undefined;
-};
-
-export const cliSource = async (version, cacheDir) => {
-  const path = join(cacheDir, CLI_REPOSITORY, `v${version}`, "src", "main.rs");
-  if (existsSync(path)) return path;
-  const url = `https://raw.githubusercontent.com/${CLI_REPOSITORY}/v${version}/src/main.rs`;
-  const source = await (await fetched(url, `pin a release of ${CLI_REPOSITORY} in ${PINS_PATH} that exists`)).text();
-  mkdirSync(dirname(path), { recursive: true });
-  writeFileSync(path, source);
-  return path;
 };
