@@ -196,6 +196,14 @@ execFileSync(
   ],
   { input: `${JSON.stringify(manifest, null, 2)}\n`, stdio: ["pipe", "inherit", "inherit"] },
 );
+const published = await readJson(CURRENT);
+if (published === undefined) die(`${bucket}/${CURRENT} is missing after upload`);
+const { supervisors: publishedSupervisors } = ReleaseManifestSchema.pick({ supervisors: true }).parse(published);
+for (const architecture of ENABLED) {
+  const version = publishedSupervisors.find((supervisor) => supervisor.architecture === architecture)?.supervisorVersion;
+  if (version !== pins.supervisor)
+    die(`${bucket}/${CURRENT} offers ${version ?? "no supervisor"} for ${architecture}; expected ${pins.supervisor}`);
+}
 console.log(
   `published ${bucket}/${CURRENT} for ${releaseVersion} with supervisor ${pins.supervisor}, CLI ${pins.cli} and the images of ${imageReleaseVersion}`,
 );
