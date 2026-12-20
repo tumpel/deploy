@@ -1,20 +1,25 @@
 # Release
 
-`release-pins.json` records the components of a dev release. The supervisor and CLI pins name GitHub releases. The control-plane and dashboard pins name commits.
+`release-pins.json` records the components of a dev release. The supervisor and CLI pins name GitHub releases. The control-plane, dashboard and infra pins name commits.
 
 ## Assemble a release candidate
 
-The control plane sends a `component-released` dispatch after successful component workflows. `assemble-rc.yml` runs `npm run release:rc` and picks the newest supervisor and CLI releases and the newest successful `checks` commits on `main` of control-plane and dashboard. Assembly refuses a control-plane channel floor above the proposed supervisor's channel version.
+The control plane sends a `component-released` dispatch after successful component workflows. `assemble-rc.yml` runs `npm run release:rc` and picks the newest supervisor and CLI releases and the newest successful `checks` commits on `main` of control-plane, dashboard and infra. Assembly refuses a control-plane channel floor above the proposed supervisor's channel version.
 
-When the pins change, assembly commits them locally. It pushes the next RC tag and dispatches `release.yml` for that tag. After the dispatched run succeeds, assembly pushes the pin commit to `main`. If the pins already match and the commit already has a release tag, assembly stops. To preview assembly, select **Actions → assemble-rc → Run workflow** and enable **dry-run**. This prints the pin diff, proposed tag and planned release steps.
+When the pins change, assembly commits them locally. It pushes the next RC tag and dispatches `release.yml` for that tag. After the dispatched run succeeds, assembly pushes the pin commit to `main`. That push uses `GITHUB_TOKEN`, so GitHub starts no second release for it. If the pins already match and the commit already has a release tag, assembly stops. To preview assembly, select **Actions → assemble-rc → Run workflow** and enable **dry-run**. This prints the pin diff, proposed tag and planned release steps.
 
 ## Deploy and publish
 
-`release.yml` runs on `v*` tags and can be dispatched manually. It checks out the pinned control plane and dashboard and runs these steps on GitHub Actions:
+`release.yml` runs on `v*` tags, on pushes to `main` that change `release-pins.json`, and on manual dispatch. It checks out the pinned control plane, dashboard and infra and runs these steps on GitHub Actions:
 
-1. Wrangler deploys `packages/infra-worker` as `tumpel-infra-dev`.
-2. The control plane's `npm run deploy` applies the D1 migrations and deploys `tumpel-dashboard-dev` and `tumpel-control-plane-dev`. It reads the infra outputs from `tumpel-builder-secrets/infra-outputs-dev.json`.
-3. `npm run release:publish -- manifest` writes `current.json` to `tumpel-releases-dev`.
+1. `npm run release:publish -- check` stops a release that the live `current.json` supersedes, before anything in Cloudflare changes.
+2. Wrangler uploads the control plane as an undeployed version. Cloudflare refuses a Worker whose startup exceeds the CPU limit (error 10021), so the run stops before it changes dev.
+3. `npm-scripts/deploy-infra.mjs` applies the pinned tumpel/infra with OpenTofu, checks its D1 database ID, sets the control-plane secrets and writes `tumpel-builder-secrets/infra-outputs-dev.json`.
+4. Wrangler deploys `packages/infra-worker` as `tumpel-infra-dev`.
+5. The control plane's `npm run deploy` applies the D1 migrations and deploys `tumpel-dashboard-dev` and `tumpel-control-plane-dev` with those infra outputs.
+6. `npm run release:publish -- manifest` writes `current.json` to `tumpel-releases-dev`.
+
+The OpenTofu apply also needs the repository secrets `TFSTATE_ACCESS_KEY_ID`, `TFSTATE_SECRET_ACCESS_KEY`, `TUMPEL_APPROVER_EMAILS` and `TUMPEL_BOOTSTRAP_API_TOKEN`.
 
 The repository secret `CLOUDFLARE_API_TOKEN` holds the account-owned token `tumpel-deploy-release`, which `cloudflare-builds-bootstrap` mints. `CLOUDFLARE_ACCOUNT_ID` names the tumpel account.
 

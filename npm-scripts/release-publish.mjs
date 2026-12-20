@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { appendFileSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { basename, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -27,7 +27,8 @@ const die = (message) => {
 };
 
 const [command, ...args] = process.argv.slice(2);
-if (command !== "manifest" || args.length !== 0) die(`usage: ${basename(process.argv[1])} manifest`);
+if (!["check", "manifest"].includes(command) || args.length !== 0)
+  die(`usage: ${basename(process.argv[1])} check|manifest`);
 
 const required = (name) => {
   const value = process.env[name];
@@ -41,8 +42,12 @@ const accountId = required("CLOUDFLARE_ACCOUNT_ID");
 const token = required("CLOUDFLARE_API_TOKEN");
 const controlPlane = resolve(required("CONTROL_PLANE_DIR"));
 const controlPlanePin = JSON.parse(readFileSync("release-pins.json", "utf8")).controlPlane;
-const checkedOut = spawnSync("git", ["rev-parse", "HEAD"], { cwd: controlPlane, encoding: "utf8" }).stdout?.trim();
-if (checkedOut !== controlPlanePin) die(`${controlPlane} holds ${checkedOut}, not the pinned control plane ${controlPlanePin}`);
+const checkedOut = spawnSync("git", ["rev-parse", "HEAD"], {
+  cwd: controlPlane,
+  encoding: "utf8",
+}).stdout?.trim();
+if (checkedOut !== controlPlanePin)
+  die(`${controlPlane} holds ${checkedOut}, not the pinned control plane ${controlPlanePin}`);
 const objectUrl = (key) =>
   `https://api.cloudflare.com/client/v4/accounts/${accountId}/r2/buckets/${bucket}/objects/${key}`;
 const {
@@ -53,8 +58,9 @@ const {
   ReleaseManifestSchema,
   SupervisorReleaseSchema,
 } = await import(
-  pathToFileURL(createRequire(join(controlPlane, "packages", "control-plane", "package.json")).resolve("@tumpel/schemas"))
-    .href
+  pathToFileURL(
+    createRequire(join(controlPlane, "packages", "control-plane", "package.json")).resolve("@tumpel/schemas"),
+  ).href
 );
 
 const readJson = async (key) => {
@@ -118,7 +124,13 @@ const pinnedBinaries = async (imageGuestProtocolVersion, antigravity) => {
         downloadUrl: supervisor.url,
         guestProtocolVersion: release.guestProtocolVersion,
       },
-      cli: { architecture, sha256: cli.digest, sizeBytes: cli.sizeBytes, cliVersion: pins.cli, downloadUrl: cli.url },
+      cli: {
+        architecture,
+        sha256: cli.digest,
+        sizeBytes: cli.sizeBytes,
+        cliVersion: pins.cli,
+        downloadUrl: cli.url,
+      },
     };
   };
   const binaries = await Promise.all(ENABLED.map(pinned));
@@ -138,8 +150,13 @@ if (current !== undefined) {
     if (process.env.GITHUB_REF_TYPE === "tag")
       die(`${bucket}/${CURRENT} holds ${published}, which descends from ${commit}; tag a newer commit`);
     console.log(`kept ${bucket}/${CURRENT}: it holds ${published}, which descends from ${commit}`);
+    if (command === "check") appendFileSync(required("GITHUB_OUTPUT"), "superseded=true\n");
     process.exit(0);
   }
+}
+if (command === "check") {
+  console.log(`${commit} is not superseded by ${bucket}/${CURRENT}`);
+  process.exit(0);
 }
 
 const layerKey = `layer-lists/${controlPlanePin}.json`;
@@ -193,7 +210,11 @@ const manifest = ReleaseManifestSchema.parse({
 });
 const put = await fetch(objectUrl(CURRENT), {
   method: "PUT",
-  headers: { authorization: `Bearer ${token}`, "content-type": "application/json", "cache-control": "no-cache" },
+  headers: {
+    authorization: `Bearer ${token}`,
+    "content-type": "application/json",
+    "cache-control": "no-cache",
+  },
   body: `${JSON.stringify(manifest, null, 2)}\n`,
   signal: AbortSignal.timeout(30_000),
 });

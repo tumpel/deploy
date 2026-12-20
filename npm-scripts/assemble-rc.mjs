@@ -26,9 +26,7 @@ const run = (command, args, timeout = 120_000, allowMainAdvance = false) => {
   if (
     allowMainAdvance &&
     result.status === 1 &&
-    /^!\t[^\t]+\t\[(?:remote )?rejected\] \((?:stale info|failed to update ref)\)$/m.test(
-      result.stdout,
-    )
+    /^!\t[^\t]+\t\[(?:remote )?rejected\] \((?:stale info|failed to update ref)\)$/m.test(result.stdout)
   )
     return null;
   if (result.status !== 0) die(`${command} ${args.join(" ")} exited with ${result.status}: ${result.stderr.trim()}`);
@@ -39,7 +37,10 @@ const api = (path) => JSON.parse(run("gh", ["api", path]));
 
 const identifiers = (version) => {
   const [core, pre] = version.split("-", 2);
-  return { core: core.split(".").map(Number), pre: pre === undefined ? [] : pre.split(".") };
+  return {
+    core: core.split(".").map(Number),
+    pre: pre === undefined ? [] : pre.split("."),
+  };
 };
 
 const compareIdentifier = (a, b) => {
@@ -134,6 +135,7 @@ const main = () => {
     cli: (pinned) => latestRelease("tumpel/cli", pinned),
     controlPlane: (pinned) => latestCheckedCommit("tumpel/control-plane", pinned),
     dashboard: (pinned) => latestCheckedCommit("tumpel/dashboard", pinned),
+    infra: (pinned) => latestCheckedCommit("tumpel/infra", pinned),
   };
   const unknown = Object.keys(pins).filter((name) => !(name in SOURCES));
   if (unknown.length > 0)

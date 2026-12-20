@@ -3,6 +3,8 @@ name: release
 on:
   push:
     tags: ["v*"]
+    branches: [main]
+    paths: [release-pins.json]
   workflow_dispatch:
 
 permissions:
@@ -32,6 +34,7 @@ jobs:
         run: |
           echo "controlPlane=$(jq -r .controlPlane release-pins.json)" >> "$GITHUB_OUTPUT"
           echo "dashboard=$(jq -r .dashboard release-pins.json)" >> "$GITHUB_OUTPUT"
+          echo "infra=$(jq -r .infra release-pins.json)" >> "$GITHUB_OUTPUT"
 
       - uses: actions/checkout@v7
         with:
@@ -45,6 +48,12 @@ jobs:
           ref: ${{ steps.pins.outputs.dashboard }}
           path: dashboard
 
+      - uses: actions/checkout@v7
+        with:
+          repository: tumpel/infra
+          ref: ${{ steps.pins.outputs.infra }}
+          path: infra
+
       - uses: actions/setup-node@v7
         with:
           node-version: 22
@@ -54,10 +63,45 @@ jobs:
         working-directory: control-plane
         run: npm ci --no-audit --no-fund
 
+      - id: superseded
+        name: Refuse a release that current.json supersedes
+        env:
+          CONTROL_PLANE_DIR: control-plane
+        run: npm run release:publish -- check
+
+      # Cloudflare validates startup CPU on upload. An undeployed version proves the pin fits
+      # before OpenTofu, D1 or any Worker changes, so a 10021 refusal leaves dev untouched.
+      - name: Check that tumpel-control-plane-dev starts within the CPU limit
+        if: steps.superseded.outputs.superseded != 'true'
+        working-directory: control-plane/packages/control-plane
+        run: |
+          sed "s/00000000-0000-0000-0000-000000000000/$D1_DATABASE_ID/" wrangler.jsonc > wrangler.startup-check.jsonc
+          ../../node_modules/.bin/wrangler versions upload --config wrangler.startup-check.jsonc --env "$TUMPEL_STAGE" --message "release startup check ${{ steps.pins.outputs.controlPlane }}"
+
+      - uses: opentofu/setup-opentofu@v1
+        if: steps.superseded.outputs.superseded != 'true'
+        with:
+          tofu_version: 1.13.2
+          tofu_wrapper: false
+
+      - name: Apply tumpel/infra and refresh the infra outputs
+        if: steps.superseded.outputs.superseded != 'true'
+        env:
+          CONTROL_PLANE_DIR: control-plane
+          CLOUDFLARE_TOFU_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          TUMPEL_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TFSTATE_ACCESS_KEY_ID: ${{ secrets.TFSTATE_ACCESS_KEY_ID }}
+          TFSTATE_SECRET_ACCESS_KEY: ${{ secrets.TFSTATE_SECRET_ACCESS_KEY }}
+          TUMPEL_APPROVER_EMAILS: ${{ secrets.TUMPEL_APPROVER_EMAILS }}
+          TUMPEL_BOOTSTRAP_API_TOKEN: ${{ secrets.TUMPEL_BOOTSTRAP_API_TOKEN }}
+        run: node npm-scripts/deploy-infra.mjs "$D1_DATABASE_ID" infra
+
       - name: Deploy tumpel-infra-dev
+        if: steps.superseded.outputs.superseded != 'true'
         run: control-plane/node_modules/.bin/wrangler deploy --config packages/infra-worker/wrangler.jsonc
 
       - name: Deploy tumpel-control-plane-dev and tumpel-dashboard-dev
+        if: steps.superseded.outputs.superseded != 'true'
         working-directory: control-plane
         env:
           CLOUDFLARE_TOFU_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -65,6 +109,7 @@ jobs:
         run: npm run deploy -- "$D1_DATABASE_ID" ../dashboard
 
       - name: Publish current.json
+        if: steps.superseded.outputs.superseded != 'true'
         env:
           CONTROL_PLANE_DIR: control-plane
         run: npm run release:publish -- manifest

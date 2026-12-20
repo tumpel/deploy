@@ -1,8 +1,8 @@
 # tumpel/deploy
 
-This repository releases tumpel to dev. `release-pins.json` records the supervisor and CLI versions and the control-plane and dashboard commits.
+This repository releases tumpel to dev. `release-pins.json` records the supervisor and CLI versions and the control-plane, dashboard and infra commits.
 
 1. `assemble-rc` resolves the component versions after a `component-released` dispatch. It pushes the release candidate tag, starts the release workflow and pushes the pin commit to `main` after the release succeeds.
-2. The release workflow deploys `tumpel-infra-dev`, `tumpel-control-plane-dev` and `tumpel-dashboard-dev` with Wrangler, publishes `current.json` and advances the `release` branch to the published tag.
+2. The release workflow applies the pinned infra with OpenTofu, deploys `tumpel-infra-dev`, `tumpel-control-plane-dev` and `tumpel-dashboard-dev` with Wrangler, publishes `current.json` and advances the `release` branch to the published tag.
 
 See [Release](doc/release.md) for the details. Control-plane owns the [guest image, harness layer and proof tooling](https://github.com/tumpel/control-plane).
