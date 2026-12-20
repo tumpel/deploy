@@ -8,10 +8,11 @@ const REPOSITORY = "https://github.com/tumpel/control-plane.git";
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 const PINS = join(ROOT, "release-pins.json");
 
-const pin = JSON.parse(readFileSync(PINS, "utf8")).controlPlane;
-if (!/^[0-9a-f]{40}$/.test(String(pin))) throw new Error(`${PINS} names controlPlane ${pin}, not a commit sha`);
+export const controlPlanePin = JSON.parse(readFileSync(PINS, "utf8")).controlPlane;
+if (!/^[0-9a-f]{40}$/.test(String(controlPlanePin)))
+  throw new Error(`${PINS} names controlPlane ${controlPlanePin}, not a commit sha`);
 
-const SOURCE = join(ROOT, ".tmp", "control-plane", pin);
+const SOURCE = join(ROOT, ".tmp", "control-plane", controlPlanePin);
 
 const run = (command, args, cwd) => {
   const result = spawnSync(command, args, { cwd, stdio: ["ignore", "inherit", "inherit"], timeout: 600_000 });
@@ -24,7 +25,7 @@ const checkout = () => {
   mkdirSync(dirname(SOURCE), { recursive: true });
   const staging = mkdtempSync(`${SOURCE}.partial-`);
   run("git", ["init", "--quiet"], staging);
-  run("git", ["fetch", "--quiet", "--depth", "1", REPOSITORY, pin], staging);
+  run("git", ["fetch", "--quiet", "--depth", "1", REPOSITORY, controlPlanePin], staging);
   run("git", ["checkout", "--quiet", "FETCH_HEAD"], staging);
   run("npm", ["ci", "--ignore-scripts", "--no-audit", "--no-fund"], staging);
   try {
@@ -38,11 +39,9 @@ const checkout = () => {
   }
 };
 
-checkout();
-
-export const controlPlaneSource = SOURCE;
-
-export const controlPlaneModule = (path) => import(pathToFileURL(join(SOURCE, path)).href);
-
-export const controlPlanePackage = (name) =>
-  import(pathToFileURL(createRequire(join(SOURCE, "packages", "control-plane", "package.json")).resolve(name)).href);
+export const controlPlanePackage = (name) => {
+  checkout();
+  return import(
+    pathToFileURL(createRequire(join(SOURCE, "packages", "control-plane", "package.json")).resolve(name)).href
+  );
+};
