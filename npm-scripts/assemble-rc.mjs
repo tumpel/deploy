@@ -1,5 +1,6 @@
 import { spawnSync } from "node:child_process";
-import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { candidateSource } from "./candidate-source.mjs";
@@ -90,6 +91,29 @@ export const latestCheckedCommit = async (repository, pinned, github, candidate,
   return sha;
 };
 
+const pinnedFile = (repository, ref, path) => {
+  const dir = mkdtempSync(join(tmpdir(), "pinned-"));
+  run("git", ["-C", dir, "init", "--quiet"]);
+  run("git", ["-C", dir, "fetch", "--quiet", "--no-tags", "--depth", "1", `https://github.com/${repository}.git`, ref]);
+  return run("git", ["-C", dir, "show", `FETCH_HEAD:${path}`]);
+};
+
+const assertSupervisorFirst = ({ supervisor, controlPlane }) => {
+  const source = pinnedFile("tumpel/control-plane", controlPlane, "packages/control-plane/src/channel/protocol.ts");
+  const constant = (name) => source.match(new RegExp(`^export const ${name} = (\\w+);$`, "m"))?.[1];
+  let oldest = constant("CHANNEL_PROTOCOL_OLDEST");
+  if (oldest === undefined) return;
+  while (!/^\d+$/.test(oldest)) oldest = constant(oldest) ?? die(`control plane ${controlPlane} names no ${oldest}`);
+  const channel =
+    pinnedFile("tumpel/supervisor", `refs/tags/v${supervisor}`, "crates/tumpel-channel/src/lib.rs").match(
+      /^pub const CHANNEL_VERSION: u16 = (\d+);$/m,
+    )?.[1] ?? die(`supervisor ${supervisor} names no CHANNEL_VERSION`);
+  if (Number(channel) < Number(oldest))
+    die(
+      `control plane ${controlPlane} needs channel protocol ${oldest}, but supervisor ${supervisor} speaks ${channel}; release a supervisor that speaks ${oldest} first.`,
+    );
+};
+
 const nextTag = () => {
   const tags = run("git", ["tag", "--list", "v*"])
     .split("\n")
@@ -153,6 +177,8 @@ const main = async () => {
     console.log(
       changed.includes(name) ? `- ${name}: ${pins[name]}\n+ ${name}: ${assembled[name]}` : `  ${name}: ${pins[name]}`,
     );
+
+  assertSupervisorFirst(assembled);
 
   const { last, next } = nextTag();
   const headTagged = run("git", ["tag", "--points-at", "HEAD"])
