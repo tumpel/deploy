@@ -17,7 +17,7 @@ When the pins change, assembly commits them to `main`. It tags the next RC and s
 
 Publication requires both records. It uses the pinned control-plane schemas and protocol windows to validate them and the supervisor release. It verifies the pinned supervisor and CLI GitHub assets against their published SHA-256 files and confirms the supervisor digest in its `release.json`. RC binaries are accepted only in dev.
 
-The publisher uploads `current.json` with Wrangler. Set the repository secrets `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` to an account ID and an API token with permission to read and write objects in the release bucket. [Cloudflare R2 object commands](https://developers.cloudflare.com/workers/wrangler/commands/r2/#r2-object)
+The publisher reads release records through the Cloudflare REST API and uploads `current.json` with Wrangler. In `tumpel/deploy`, set the GitHub Actions repository secrets `CLOUDFLARE_ACCOUNT_ID` to the release bucket's account ID and `CLOUDFLARE_API_TOKEN` to a Cloudflare API token with **Workers R2 Storage Write** on that account. The R2 S3 access key pair used by artifact producers only authenticates to the S3-compatible API. Once the repository secrets are configured, rerun the failed release workflow from its tag. [Cloudflare R2 authentication](https://developers.cloudflare.com/r2/api/tokens/)
 
 Publication is serialized per stage. A tag run refuses to replace a manifest from a newer descendant commit. A manual run on an ancestor skips the write. A tag run uses its tag as the manifest version and advances the `release` branch after publication. A manual run on a branch uses `0.0.0-<12-character commit>`.
 
