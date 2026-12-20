@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 import { execFileSync } from "node:child_process";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { checkoutPinned, CONTROL_PLANE_REPOSITORY, pinnedCommit } from "./pinned-source.mjs";
 
 const die = (message) => {
@@ -22,6 +23,11 @@ const dashboardCheckout = checkoutPinned(
   die,
 );
 
+const hasDeployScript = JSON.parse(readFileSync(join(controlPlane, "package.json"), "utf8")).scripts?.deploy !== undefined;
+if (!hasDeployScript) {
+  execFileSync("node", [join(dirname(fileURLToPath(import.meta.url)), "deploy-legacy.mjs"), databaseId], { stdio: "inherit" });
+  process.exit(0);
+}
 const run = (args) => execFileSync("npm", args, { cwd: controlPlane, stdio: "inherit", timeout: 600_000 });
 run(["ci", "--no-audit", "--no-fund"]);
 run(["run", "deploy", "--", databaseId, dashboardCheckout]);
