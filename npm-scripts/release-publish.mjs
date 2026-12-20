@@ -74,9 +74,8 @@ const readJson = async (key) => {
 };
 
 const headCommit = () => {
-  if (process.env.GITHUB_SHA) return process.env.GITHUB_SHA;
   const result = spawnSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" });
-  if (result.status !== 0) die("git rev-parse HEAD failed; run in the repository or set GITHUB_SHA");
+  if (result.status !== 0) die("git rev-parse HEAD failed; run in the repository");
   return result.stdout.trim();
 };
 
@@ -147,7 +146,7 @@ const current = await readJson(CURRENT);
 if (current !== undefined) {
   const published = ReleaseManifestSchema.pick({ commit: true }).parse(current).commit;
   if (supersededBy(commit, published)) {
-    if (process.env.GITHUB_REF_TYPE === "tag")
+    if (process.env.RELEASE_TAG)
       die(`${bucket}/${CURRENT} holds ${published}, which descends from ${commit}; tag a newer commit`);
     console.log(`kept ${bucket}/${CURRENT}: it holds ${published}, which descends from ${commit}`);
     if (command === "check") appendFileSync(required("GITHUB_OUTPUT"), "superseded=true\n");
@@ -196,8 +195,7 @@ const { pins, channelProtocolVersion, supervisors, clis } = await pinnedBinaries
   guestProtocolVersion,
   harnessLayers.some((layer) => layer.harness === "Antigravity"),
 );
-const releaseVersion =
-  process.env.GITHUB_REF_TYPE === "tag" ? required("GITHUB_REF_NAME") : `0.0.0-${commit.slice(0, 12)}`;
+const releaseVersion = process.env.RELEASE_TAG || `0.0.0-${commit.slice(0, 12)}`;
 const manifest = ReleaseManifestSchema.parse({
   releaseVersion,
   commit,

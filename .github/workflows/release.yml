@@ -1,11 +1,17 @@
 name: release
 
+# A push to main that changes release-pins.json releases it. assemble-rc pushes its pins with
+# GITHUB_TOKEN, which starts no push workflow, so it calls this workflow once with the pushed commit.
 on:
   push:
-    tags: ["v*"]
     branches: [main]
     paths: [release-pins.json]
-  workflow_dispatch:
+  workflow_call:
+    inputs:
+      ref:
+        description: Commit of main whose pins to release
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -21,17 +27,22 @@ jobs:
     concurrency:
       group: release-dev
       cancel-in-progress: false
+    outputs:
+      tag: ${{ steps.pins.outputs.tag }}
+      superseded: ${{ steps.superseded.outputs.superseded }}
     env:
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
     steps:
       - uses: actions/checkout@v7
         with:
+          ref: ${{ inputs.ref || github.sha }}
           fetch-depth: 0
 
       - id: pins
         name: Read the pinned commits
         run: |
+          echo "tag=$(git tag --points-at HEAD --list 'v*' | sort -V | tail -n 1)" >> "$GITHUB_OUTPUT"
           echo "controlPlane=$(jq -r .controlPlane release-pins.json)" >> "$GITHUB_OUTPUT"
           echo "dashboard=$(jq -r .dashboard release-pins.json)" >> "$GITHUB_OUTPUT"
           echo "infra=$(jq -r .infra release-pins.json)" >> "$GITHUB_OUTPUT"
@@ -67,10 +78,14 @@ jobs:
         name: Refuse a release that current.json supersedes
         env:
           CONTROL_PLANE_DIR: control-plane
+          RELEASE_TAG: ${{ steps.pins.outputs.tag }}
         run: npm run release:publish -- check
 
       # Cloudflare validates startup CPU on upload. An undeployed version proves the pin fits
       # before OpenTofu, D1 or any Worker changes, so a 10021 refusal leaves dev untouched.
+      # The pinned control plane fails this check until tumpel/control-plane#604 lands and the pin advances.
+      # Every later step runs only after the steps before it succeed, so a partial deploy never
+      # publishes current.json.
       - name: Check that tumpel-control-plane-dev starts within the CPU limit
         if: steps.superseded.outputs.superseded != 'true'
         working-directory: control-plane/packages/control-plane
@@ -112,11 +127,12 @@ jobs:
         if: steps.superseded.outputs.superseded != 'true'
         env:
           CONTROL_PLANE_DIR: control-plane
+          RELEASE_TAG: ${{ steps.pins.outputs.tag }}
         run: npm run release:publish -- manifest
 
   promote:
     needs: release
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: needs.release.outputs.tag != '' && needs.release.outputs.superseded != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -126,7 +142,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          ref: ${{ needs.release.outputs.tag }}
           fetch-depth: 0
 
       - name: Move the release branch to the tag
-        run: git push origin "$GITHUB_SHA:refs/heads/release"
+        run: git push origin "HEAD:refs/heads/release"
