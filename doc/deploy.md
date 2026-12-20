@@ -2,7 +2,7 @@
 
 A release deploys the `dev` stage with two Cloudflare Workers Builds projects, both building the branch `main` of tumpel/deploy and both declared in `cloudflare-builds-bootstrap` (`infra/projects.auto.tfvars.json`). Neither GitHub nor the self-hosted runner holds a Cloudflare secret.
 
-- Infrastructure: the project `tumpel-infra` builds the Worker `tumpel-infra-dev`, which serves the proof model route `POST /proof-model/v1/chat/completions` on `proof-model.dev.tumpel.dev`. Its build command `npm run deploy:infra` checks out the commit named by `infra` in `release-pins.json`, installs its dependencies and runs [tumpel/infra](https://github.com/tumpel/infra)'s apply command. The apply writes the code deploy's outputs to `infra-outputs-<stage>.json` in the private R2 bucket `tumpel-builder-secrets` and records the applied commit as `infra_fingerprint`. Its deploy command runs from the same checkout.
+- Infrastructure: the project `tumpel-infra` builds the Worker `tumpel-infra-dev`, which serves the proof model route `POST /proof-model/v1/chat/completions` on `proof-model.dev.tumpel.dev`. Its build command `npm run deploy:infra` checks out the commit named by `infra` in `release-pins.json`, installs its dependencies and runs [tumpel/infra](https://github.com/tumpel/infra)'s apply command. The apply writes the code deploy's outputs to `infra-outputs-<stage>.json` in the private R2 bucket `tumpel-builder-secrets` and records the applied commit as `infra_fingerprint`. The trigger deploys the proof Worker from that checkout with this command.
 
   ```sh
   cd ".tmp/deploy/infra-$(node -p 'require("./release-pins.json").infra')" && npx wrangler deploy --config infra-worker/wrangler.jsonc
@@ -10,18 +10,6 @@ A release deploys the `dev` stage with two Cloudflare Workers Builds projects, b
 
   Watch `release-pins.json`, `package.json`, `npm-scripts/deploy-infra.mjs` and `npm-scripts/pinned-source.mjs` for changes.
 
-  Before merging the removal of the local proof Worker, update the live `tumpel-infra-dev` trigger through `cloudflare-builds-bootstrap`. Keep `npm run deploy:infra` as the build command. Use this deploy command during the cutover so builds of the current `main` still deploy the local Worker while builds with the removal deploy from the pinned checkout.
-
-  ```sh
-  if [ -f packages/infra-worker/wrangler.jsonc ]; then
-    npx wrangler deploy --config packages/infra-worker/wrangler.jsonc
-  else
-    cd ".tmp/deploy/infra-$(node -p 'require("./release-pins.json").infra')" &&
-      npx wrangler deploy --config infra-worker/wrangler.jsonc
-  fi
-  ```
-
-  After the first green Workers Build that deploys from the pinned checkout, record its build URL and switch the trigger to the pinned-only deploy command above.
 - Code: the project `tumpel` builds the Worker `tumpel-control-plane-dev` on every push to `main`. Its deploy command `npm run deploy:code` reads `infra-outputs-<stage>.json`, deploys the dashboard Worker with `API_ORIGIN`, applies D1 migrations, upserts the dashboard's OAuth client, deploys the control plane with `ACCESS_ISSUER`, `ACCESS_AUD`, `ACCESS_PROOF_COMMON_NAME`, `ISSUER_HOSTNAME`, `DASHBOARD_ORIGIN`, `API_ORIGIN`, `VAPID_PUBLIC_KEY` and `VAPID_SUBJECT` from that object.
 
 Both projects carry the plain build variables `NODE_VERSION`, `TUMPEL_STAGE` and `TUMPEL_ACCOUNT_ID`, and the encrypted build variable `CLOUDFLARE_TOFU_TOKEN` (the `tumpel-tofu` token): the code deploy runs wrangler with it, because the token Workers Builds generates holds no D1 permission. `tumpel-infra` also carries the encrypted `TFSTATE_ACCESS_KEY_ID`, `TFSTATE_SECRET_ACCESS_KEY`, `TUMPEL_APPROVER_EMAILS` and `TUMPEL_BOOTSTRAP_API_TOKEN`. `cloudflare-builds-bootstrap` copies each encrypted value in process from the objects `tofu-bootstrap` wrote to `tumpel-builder-secrets`, so nobody pastes one. The deploys need Node and OpenTofu.
