@@ -1,6 +1,6 @@
 {
   "supervisor": "0.3.0-rc.159",
   "cli": "1.0.0-rc.74",
-  "controlPlane": "5249227aac756b778228d3527c6d17c3be3543fb",
+  "controlPlane": "ce823495508725d4c4af192ffcf5566da1bb4c1c",
   "dashboard": "e50a8f776e5d67b52049767996e57094bdb82e17"
 }
