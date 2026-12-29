@@ -94,10 +94,10 @@ const pinnedFile = (repository, ref, path) => {
 };
 
 const assertSupervisorFirst = ({ supervisor, controlPlane }) => {
-  const source = pinnedFile("tumpel/control-plane", controlPlane, "packages/control-plane/src/channel/protocol.ts");
+  const source = pinnedFile("tumpel/control-plane", controlPlane, "packages/control-plane/src/host-protocol.ts");
   const constant = (name) => source.match(new RegExp(`^export const ${name} = (\\w+);$`, "m"))?.[1];
-  let oldest = constant("CHANNEL_PROTOCOL_OLDEST");
-  if (oldest === undefined) return;
+  let oldest =
+    constant("SIGNED_CHANNEL_PROTOCOL") ?? die(`control plane ${controlPlane} names no SIGNED_CHANNEL_PROTOCOL`);
   while (!/^\d+$/.test(oldest)) oldest = constant(oldest) ?? die(`control plane ${controlPlane} names no ${oldest}`);
   const channel =
     pinnedFile("tumpel/supervisor", `refs/tags/v${supervisor}`, "crates/tumpel-channel/src/lib.rs").match(
