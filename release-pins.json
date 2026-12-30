@@ -2,5 +2,5 @@
   "supervisor": "0.3.0-rc.177",
   "cli": "1.0.0-rc.80",
   "controlPlane": "db49e2dfd9afadd868b28a99a17d4124e5c60b20",
-  "dashboard": "96ccd80762ba34af5fae3570de3921a768cb8d0c"
+  "dashboard": "4b8b704819895b929435fdaf10df737102875f10"
 }
